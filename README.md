@@ -1,0 +1,103 @@
+# AI Code Assistant - Stage 1 and Stage 2
+
+This project is a small FastAPI backend with a chat web page. It has a health check, a chat endpoint, a provider that works without an API key, an Ollama provider, and a simple browser interface.
+
+## Start
+
+From the project folder:
+
+```bash
+cd ai-code-assistant
+python3 -m venv .venv
+.venv/bin/python -m pip install -r packages/core-api/requirements.txt
+```
+
+## Run the mock backend
+
+The mock provider needs no API key and is used by default:
+
+```bash
+cd ai-code-assistant
+LLM_PROVIDER=mock .venv/bin/uvicorn app.main:app --app-dir packages/core-api --reload
+```
+
+Open `http://127.0.0.1:8000/docs` for the interactive API page.
+
+Open `http://127.0.0.1:8000/` to use the chat web page.
+The page streams text from Ollama as it arrives. `/chat` remains available for
+non-streaming answers.
+Streaming requests send conversation messages to Ollama's `/api/chat`
+endpoint with `user` and `assistant` roles.
+
+The chat page can also list files inside this project. Choose **Ask about my code**
+and select a file or choose **Auto**. Manual files are limited to 20,000
+characters; a notice appears if the file is shortened. Auto uses simple
+keywords to rank allowed project files, sends at most three, and keeps the
+total at 20,000 characters. The chat shows which files Auto used.
+Secret and environment files, Git data, Python virtual environments, pytest
+caches, Python cache directories, and `.pyc`/`.pyo` generated files are never
+listed or read.
+
+Example chat request:
+
+```bash
+curl -X POST http://127.0.0.1:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Write a Python function"}'
+```
+
+Example health request:
+
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+## Use Ollama
+
+Install Ollama and run:
+
+```bash
+ollama pull qwen2.5-coder:1.5b
+```
+
+Start the backend with Ollama:
+
+```bash
+cd ai-code-assistant
+LLM_PROVIDER=ollama OLLAMA_MODEL=qwen2.5-coder:1.5b \
+  .venv/bin/uvicorn app.main:app --app-dir packages/core-api --reload
+```
+
+## Run tests offline
+
+```bash
+cd ai-code-assistant
+.venv/bin/python -m pytest -q packages/core-api/tests
+```
+## React page
+
+```bash
+cd packages/web
+npm install
+npm run dev
+```
+
+Keep the FastAPI server running on port 8000. Vite proxies API calls to it.
+
+## Terminal version
+
+```bash
+PYTHONPATH=packages/core-api LLM_PROVIDER=ollama .venv/bin/python -m app.cli
+```
+
+## VS Code extension
+
+Open `vscode-extension` in VS Code, press F5, then run `AI Code Assistant: Ask`.
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+Open http://127.0.0.1:8000. Docker uses Ollama on the host computer.

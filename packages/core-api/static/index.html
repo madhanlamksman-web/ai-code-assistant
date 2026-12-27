@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI Code Assistant</title>
+    <style>
+      body {
+        max-width: 800px;
+        margin: 40px auto;
+        padding: 0 20px;
+        font-family: sans-serif;
+        color: #1f2937;
+      }
+      form {
+        display: flex;
+        gap: 8px;
+      }
+      .toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      .code-option {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      #code-file {
+        max-width: 360px;
+        padding: 8px;
+      }
+      input {
+        flex: 1;
+        padding: 10px;
+        font-size: 16px;
+      }
+      button {
+        padding: 10px 16px;
+        font-size: 16px;
+        cursor: pointer;
+      }
+      #chat-log {
+        margin-top: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .message {
+        padding: 16px;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        white-space: pre-wrap;
+      }
+      .message.assistant {
+        background: #f9fafb;
+      }
+      .message code {
+        display: block;
+        margin: 12px 0;
+        padding: 12px;
+        overflow-x: auto;
+        border-radius: 6px;
+        background: #111827;
+        color: #f9fafb;
+        font-family: monospace;
+        white-space: pre;
+      }
+      .code-box {
+        position: relative;
+      }
+      .copy-button {
+        position: absolute;
+        top: 18px;
+        right: 18px;
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+      .error {
+        color: #b91c1c;
+      }
+      #suggest-change {
+        margin: 20px 0;
+        padding: 16px;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+      }
+      #suggest-controls {
+        display: grid;
+        gap: 8px;
+      }
+      #change-instruction {
+        min-height: 72px;
+        padding: 10px;
+        font-family: sans-serif;
+      }
+      #change-diff {
+        margin-top: 12px;
+        max-height: 360px;
+        overflow: auto;
+        background: #111827;
+        color: #f9fafb;
+        padding: 12px;
+        white-space: pre-wrap;
+        font-family: monospace;
+      }
+      #change-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      #agent-mode {
+        margin: 12px 0;
+      }
+      #agent-panel {
+        margin: 12px 0;
+        padding: 12px;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+      }
+      #agent-steps {
+        margin: 8px 0 0;
+        padding-left: 20px;
+      }
+      .tabs { display:flex; gap:8px; margin:20px 0; }
+      .tab-button[aria-selected="true"] { background:#1d4ed8; color:white; border-color:#1d4ed8; }
+      .tab-panel[hidden] { display:none; }
+      .hint { color:#4b5563; }
+      #agent-preview { width:100%; height:420px; margin-top:12px; border:1px solid #d1d5db; border-radius:8px; background:white; }
+    </style>
+  </head>
+  <body>
+    <h1>AI Code Assistant</h1>
+    <nav class="tabs" aria-label="Main sections">
+      <button class="tab-button" type="button" data-tab="chat" aria-selected="true">Chat</button>
+      <button class="tab-button" type="button" data-tab="agent" aria-selected="false">Agent</button>
+      <button class="tab-button" type="button" data-tab="edit" aria-selected="false">Edit file</button>
+    </nav>
+
+    <section id="tab-chat" class="tab-panel">
+      <div class="toolbar">
+        <div class="code-option">
+          <label>
+            <input id="ask-about-code" type="checkbox">
+            Ask about my code
+          </label>
+          <select id="code-file" aria-label="Choose a project file" hidden></select>
+        </div>
+        <button id="new-chat" type="button">New chat</button>
+      </div>
+      <form id="chat-form">
+        <input id="message" name="message" type="text" aria-label="Message" required>
+        <button id="send" type="submit">Send</button>
+      </form>
+      <div id="chat-log" role="log" aria-live="polite"></div>
+    </section>
+
+    <section id="tab-agent" class="tab-panel" hidden>
+      <p class="hint">Describe what to create. The agent writes only inside workspace/.</p>
+      <form id="agent-form">
+        <input id="agent-message" type="text" aria-label="Agent task" required>
+        <button id="agent-send" type="submit">Run agent</button>
+      </form>
+      <section id="agent-panel" hidden>
+        <button id="agent-stop" type="button">Stop</button>
+        <ol id="agent-steps"></ol>
+        <div id="agent-files"></div>
+        <iframe id="agent-preview" title="Generated page preview" sandbox="allow-scripts" hidden></iframe>
+      </section>
+    </section>
+
+    <section id="tab-edit" class="tab-panel" hidden>
+      <section id="suggest-change">
+        <h2>Suggest a change</h2>
+        <div id="suggest-controls">
+          <select id="suggest-file" aria-label="Choose a file to change"></select>
+          <textarea id="change-instruction" aria-label="Describe the change"></textarea>
+          <button id="suggest-button" type="button">Suggest change</button>
+        </div>
+        <pre id="change-diff" hidden></pre>
+        <div id="change-actions" hidden>
+          <button id="approve-change" type="button">Approve</button>
+          <button id="reject-change" type="button">Reject</button>
+          <button id="undo-change" type="button" hidden>Undo</button>
+        </div>
+        <p id="change-status" role="status"></p>
+      </section>
+    </section>
+
+    <script>
+      const form = document.getElementById("chat-form");
+      const messageInput = document.getElementById("message");
+      const chatLog = document.getElementById("chat-log");
+      const sendButton = document.getElementById("send");
+      const newChatButton = document.getElementById("new-chat");
+      const askAboutCode = document.getElementById("ask-about-code");
+      const codeFileSelect = document.getElementById("code-file");
+      const suggestFileSelect = document.getElementById("suggest-file");
+      const changeInstruction = document.getElementById("change-instruction");
+      const suggestButton = document.getElementById("suggest-button");
+      const changeDiff = document.getElementById("change-diff");
+      const changeActions = document.getElementById("change-actions");
+      const approveButton = document.getElementById("approve-change");
+      const rejectButton = document.getElementById("reject-change");
+      const undoButton = document.getElementById("undo-change");
+      const changeStatus = document.getElementById("change-status");
+      const agentForm = document.getElementById("agent-form");
+      const agentMessageInput = document.getElementById("agent-message");
+      const agentSendButton = document.getElementById("agent-send");
+      const agentPanel = document.getElementById("agent-panel");
+      const agentStop = document.getElementById("agent-stop");
+      const agentSteps = document.getElementById("agent-steps");
+      const agentFiles = document.getElementById("agent-files");
+      const agentPreview = document.getElementById("agent-preview");
+      let currentSuggestionId = null;
+      let currentSuggestionFile = null;
+      let currentAgentId = null;
+      const conversation = [];
+
+      askAboutCode.addEventListener("change", () => {
+        codeFileSelect.hidden = !askAboutCode.checked;
+      });
+
+      async function loadProjectFiles() {
+        try {
+          const response = await fetch("/project-files");
+          if (!response.ok) return;
+          const data = await response.json();
+          codeFileSelect.replaceChildren();
+          const autoOption = document.createElement("option");
+          autoOption.value = "Auto";
+          autoOption.textContent = "Auto";
+          codeFileSelect.appendChild(autoOption);
+          for (const file of data.files) {
+            const option = document.createElement("option");
+            option.value = file;
+            option.textContent = file;
+            codeFileSelect.appendChild(option);
+            if (!/(^|\/)(\.env[^/]*|\.git|\.venv|\.pytest_cache|__pycache__)(\/|$)/.test(file)
+              && !/\.(pyc|pyo)$/i.test(file)
+              && /\.(py|pyi|js|jsx|ts|tsx|html|css|json|md|txt|yml|yaml|toml|ini|cfg|csv|xml|sh|sql)$/i.test(file)) {
+              const suggestOption = document.createElement("option");
+              suggestOption.value = file;
+              suggestOption.textContent = file;
+              suggestFileSelect.appendChild(suggestOption);
+            }
+          }
+        } catch (error) {
+          codeFileSelect.hidden = true;
+        }
+      }
+
+      loadProjectFiles();
+
+      for (const button of document.querySelectorAll(".tab-button")) {
+        button.addEventListener("click", () => {
+          for (const other of document.querySelectorAll(".tab-button")) {
+            other.setAttribute("aria-selected", String(other === button));
+            document.getElementById(`tab-${other.dataset.tab}`).hidden = other !== button;
+          }
+        });
+      }
+
+      agentStop.addEventListener("click", async () => {
+        if (!currentAgentId) return;
+        await fetch("/agent/stop", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agent_id: currentAgentId })
+        });
+        const item = document.createElement("li");
+        item.textContent = "Stop requested";
+        agentSteps.appendChild(item);
+      });
+
+      suggestButton.addEventListener("click", async () => {
+        const instruction = changeInstruction.value.trim();
+        if (!instruction) {
+          changeStatus.textContent = "Describe the change first.";
+          return;
+        }
+        suggestButton.disabled = true;
+        changeStatus.textContent = "Asking Ollama...";
+        changeDiff.hidden = true;
+        changeActions.hidden = true;
+        approveButton.hidden = false;
+        rejectButton.hidden = false;
+        undoButton.hidden = true;
+        try {
+          const response = await fetch("/suggest-change", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              file: suggestFileSelect.value,
+              instruction
+            })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Suggestion failed.");
+          currentSuggestionId = data.suggestion_id;
+          currentSuggestionFile = data.file;
+          changeDiff.textContent = data.diff || "No content changes.";
+          changeDiff.hidden = false;
+          changeActions.hidden = false;
+          changeStatus.textContent = `Suggested change for ${data.file}`;
+        } catch (error) {
+          changeStatus.textContent = error.message;
+        } finally {
+          suggestButton.disabled = false;
+        }
+      });
+
+      approveButton.addEventListener("click", async () => {
+        if (!currentSuggestionId) return;
+        approveButton.disabled = true;
+        try {
+          const response = await fetch("/approve-change", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ suggestion_id: currentSuggestionId })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Approval failed.");
+          changeStatus.textContent = `Approved and wrote ${data.file}`;
+          changeActions.hidden = false;
+          approveButton.hidden = true;
+          rejectButton.hidden = true;
+          undoButton.hidden = false;
+        } catch (error) {
+          changeStatus.textContent = error.message;
+        } finally {
+          approveButton.disabled = false;
+        }
+      });
+
+      rejectButton.addEventListener("click", async () => {
+        if (!currentSuggestionId) return;
+        try {
+          const response = await fetch("/reject-change", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ suggestion_id: currentSuggestionId })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Reject failed.");
+          changeStatus.textContent = "Suggestion rejected.";
+          changeActions.hidden = true;
+          changeDiff.hidden = true;
+          currentSuggestionId = null;
+        } catch (error) {
+          changeStatus.textContent = error.message;
+        }
+      });
+
+      undoButton.addEventListener("click", async () => {
+        if (!currentSuggestionFile) return;
+        try {
+          const response = await fetch("/undo-change", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ file: currentSuggestionFile })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Undo failed.");
+          changeStatus.textContent = `Undid the change to ${data.file}`;
+          undoButton.hidden = true;
+          approveButton.hidden = false;
+          rejectButton.hidden = false;
+          currentSuggestionId = null;
+        } catch (error) {
+          changeStatus.textContent = error.message;
+        }
+      });
+
+      function renderMessage(container, text) {
+        container.replaceChildren();
+        container.classList.remove("error");
+
+        const parts = text.split(/```(?:[A-Za-z0-9_-]+)?(?:\r?\n)?/);
+        for (let index = 0; index < parts.length; index += 1) {
+          const part = parts[index];
+          if (!part) continue;
+
+          if (index % 2 === 1) {
+            const codeBox = document.createElement("div");
+            codeBox.className = "code-box";
+            const code = document.createElement("code");
+            code.textContent = part.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+            const copyButton = document.createElement("button");
+            copyButton.type = "button";
+            copyButton.className = "copy-button";
+            copyButton.textContent = "Copy";
+            copyButton.addEventListener("click", async () => {
+              await navigator.clipboard.writeText(code.textContent);
+              copyButton.textContent = "Copied";
+              setTimeout(() => {
+                copyButton.textContent = "Copy";
+              }, 1200);
+            });
+            codeBox.appendChild(code);
+            codeBox.appendChild(copyButton);
+            container.appendChild(codeBox);
+          } else {
+            const textNode = document.createTextNode(part);
+            container.appendChild(textNode);
+          }
+        }
+      }
+
+      function addMessage(role, text, remember = true) {
+        const message = document.createElement("div");
+        message.className = `message ${role}`;
+        renderMessage(message, text);
+        chatLog.appendChild(message);
+        if (remember) {
+          conversation.push({ role, content: text });
+        }
+        chatLog.scrollTop = chatLog.scrollHeight;
+        return message;
+      }
+
+      newChatButton.addEventListener("click", () => {
+        conversation.length = 0;
+        chatLog.replaceChildren();
+        messageInput.value = "";
+        messageInput.focus();
+      });
+
+      async function runAgentTask(task) {
+        agentSteps.replaceChildren();
+        agentFiles.replaceChildren();
+        agentPreview.hidden = true;
+        agentPreview.removeAttribute("src");
+        agentPanel.hidden = false;
+        agentSendButton.disabled = true;
+        agentStop.disabled = false;
+        try {
+          const response = await fetch("/agent/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task })
+          });
+          if (!response.ok) throw new Error("Agent could not start.");
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const messages = buffer.split("\n\n");
+            buffer = messages.pop() || "";
+            for (const message of messages) {
+              const line = message.trim();
+              if (!line.startsWith("data: ")) continue;
+              const data = JSON.parse(line.slice(6));
+              if (data.agent_id) currentAgentId = data.agent_id;
+              if (data.step) {
+                const item = document.createElement("li");
+                item.textContent = data.step;
+                agentSteps.appendChild(item);
+              }
+              if (data.error) {
+                const item = document.createElement("li");
+                item.textContent = data.error;
+                agentSteps.appendChild(item);
+              }
+              if (data.files) {
+                const heading = document.createElement("strong");
+                heading.textContent = "Files created:";
+                agentFiles.appendChild(heading);
+                const list = document.createElement("ul");
+                for (const file of data.files) {
+                  const item = document.createElement("li");
+                  item.textContent = `${data.workspace}/${file} `;
+                  if (file.toLowerCase().endsWith(".html")) {
+                    const previewButton = document.createElement("button");
+                    previewButton.type = "button";
+                    previewButton.textContent = "Preview";
+                    previewButton.addEventListener("click", () => {
+                      const workspaceId = data.workspace.split("/").pop();
+                      const encodedFile = file.split("/").map(encodeURIComponent).join("/");
+                      agentPreview.src = `/preview/${encodeURIComponent(workspaceId)}/${encodedFile}`;
+                      agentPreview.hidden = false;
+                    });
+                    item.appendChild(previewButton);
+                  }
+                  list.appendChild(item);
+                }
+                agentFiles.appendChild(list);
+              }
+            }
+          }
+        } catch (error) {
+          const item = document.createElement("li");
+          item.textContent = "Agent stopped because of an error.";
+          agentSteps.appendChild(item);
+        } finally {
+          agentSendButton.disabled = false;
+          agentStop.disabled = true;
+          currentAgentId = null;
+        }
+      }
+
+      agentForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const task = agentMessageInput.value.trim();
+        if (task) await runAgentTask(task);
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = messageInput.value.trim();
+        if (!message) return;
+
+        sendButton.disabled = true;
+        addMessage("user", message);
+        const assistantMessage = addMessage("assistant", "Thinking...", false);
+
+        try {
+          const response = await fetch("/chat/stream", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message,
+              history: conversation.slice(-5),
+              code_file: askAboutCode.checked
+                ? codeFileSelect.value
+                : null
+            })
+          });
+
+          if (!response.ok) {
+            throw new Error("The server could not answer.");
+          }
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let streamText = "";
+          let buffer = "";
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const messages = buffer.split("\n\n");
+            buffer = messages.pop() || "";
+
+            for (const message of messages) {
+              const line = message.trim();
+              if (!line.startsWith("data: ")) continue;
+
+              const data = JSON.parse(line.slice(6));
+              if (data.notice) {
+                addMessage("assistant", data.notice, false);
+                continue;
+              }
+              if (data.error) {
+                throw new Error(data.error);
+              }
+              if (data.done) {
+                continue;
+              }
+              if (typeof data.text === "string") {
+                streamText += data.text;
+                renderMessage(assistantMessage, streamText);
+              }
+            }
+          }
+          conversation.push({ role: "assistant", content: streamText });
+        } catch (error) {
+          assistantMessage.className = "message assistant error";
+          assistantMessage.textContent =
+            "Sorry, I could not get an answer. Please try again.";
+        } finally {
+          sendButton.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
