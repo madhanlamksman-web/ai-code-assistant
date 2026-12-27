@@ -5,6 +5,8 @@ import json
 import math
 import os
 import re
+import subprocess
+import sys
 import urllib.error
 import urllib.request
 import uuid
@@ -472,6 +474,24 @@ def project_files() -> dict[str, list[str]]:
         files.append(relative)
 
     return {"files": files}
+
+
+@app.post("/run-tests")
+def run_tests(http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"passed": False, "output": "Tests timed out after 120 seconds."}
+    output = (result.stdout + result.stderr)[-4000:]
+    return {"passed": result.returncode == 0, "output": output}
 
 
 @app.get("/code-search")

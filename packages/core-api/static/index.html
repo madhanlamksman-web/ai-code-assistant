@@ -161,6 +161,9 @@
         <button id="send" type="submit">Send</button>
       </form>
       <div id="chat-log" role="log" aria-live="polite"></div>
+      <h2>Project tests</h2>
+      <button id="run-tests" type="button">Run tests</button>
+      <pre id="test-output"></pre>
       <h2>Smart code search</h2>
       <form id="code-search-form">
         <input id="code-search-query" type="text" aria-label="Search code">
@@ -239,6 +242,13 @@
       const codeSearchForm = document.getElementById("code-search-form");
       const codeSearchQuery = document.getElementById("code-search-query");
       const codeSearchResults = document.getElementById("code-search-results");
+      document.getElementById("run-tests").addEventListener("click", async () => {
+        const output = document.getElementById("test-output");
+        output.textContent = "Running tests...";
+        const response = await fetch("/run-tests", { method: "POST" });
+        const data = await response.json();
+        output.textContent = `${data.passed ? "PASS" : "FAIL"}\n${data.output}`;
+      });
       codeSearchForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         codeSearchResults.textContent = "Searching...";

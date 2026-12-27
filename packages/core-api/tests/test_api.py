@@ -483,3 +483,14 @@ def test_smart_code_search_returns_line_ranges():
     assert results[0]["start_line"] >= 1
     assert results[0]["end_line"] >= results[0]["start_line"]
     assert "preview" in results[0]["snippet"].lower()
+
+
+def test_run_tests_button_endpoint(monkeypatch):
+    class Result:
+        returncode = 0
+        stdout = "27 passed"
+        stderr = ""
+    monkeypatch.setattr(main_module.subprocess, "run", lambda *args, **kwargs: Result())
+    response = client.post("/run-tests")
+    assert response.status_code == 200
+    assert response.json() == {"passed": True, "output": "27 passed"}
