@@ -141,6 +141,42 @@ def keyword_tokens(text: str) -> set[str]:
     }
 
 
+SECRET_PATTERNS = [
+    ("private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b")),
+    ("AWS key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("bearer token", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]{16,}")),
+    ("secret assignment", re.compile(r"(?i)\b(?:api[_-]?key|password|secret|token)\s*[:=]\s*[\"'][^\"']{8,}[\"']")),
+]
+
+
+def redact_secrets(text: str) -> str:
+    redacted = text
+    for _name, pattern in SECRET_PATTERNS:
+        redacted = pattern.sub("[REDACTED SECRET]", redacted)
+    return redacted
+
+
+def secret_check() -> list[dict]:
+    findings = []
+    project = PROJECT_ROOT.resolve()
+    for path in sorted(project.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(project).as_posix()
+        if not is_safe_project_file(relative) or Path(relative).suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for number, line in enumerate(lines, 1):
+            for name, pattern in SECRET_PATTERNS:
+                if pattern.search(line) and "REDACTED" not in line and "example" not in line.lower():
+                    findings.append({"file": relative, "line": number, "type": name})
+    return findings
+
+
 def search_code_chunks(question: str, limit: int = 5) -> list[dict]:
     """Rank small code chunks with BM25 so answers cite exact line ranges."""
     keywords = keyword_tokens(question)
@@ -206,7 +242,7 @@ def search_code_chunks(question: str, limit: int = 5) -> list[dict]:
                 "file": chunk["file"],
                 "start_line": chunk["start_line"],
                 "end_line": chunk["end_line"],
-                "snippet": snippet,
+                "snippet": redact_secrets(snippet),
                 "score": round(score, 3),
             })
     results.sort(key=lambda item: (-item["score"], item["file"], item["start_line"]))
@@ -492,6 +528,12 @@ def run_tests(http_request: Request) -> dict:
         return {"passed": False, "output": "Tests timed out after 120 seconds."}
     output = (result.stdout + result.stderr)[-4000:]
     return {"passed": result.returncode == 0, "output": output}
+
+
+@app.get("/secret-check")
+def get_secret_check() -> dict:
+    findings = secret_check()
+    return {"safe": not findings, "findings": findings}
 
 
 @app.get("/code-search")
@@ -796,7 +838,7 @@ def chat_stream(request: ChatRequest) -> StreamingResponse:
         selected_files = find_relevant_project_files(request.message)
         if selected_files:
             sections = [
-                f"Here is the file {relative}:\n```text\n{code}\n```"
+                f"Here is the file {relative}:\n```text\n{redact_secrets(code)}\n```"
                 for relative, code, _truncated in selected_files
             ]
             user_content = (

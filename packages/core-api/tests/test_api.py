@@ -494,3 +494,14 @@ def test_run_tests_button_endpoint(monkeypatch):
     response = client.post("/run-tests")
     assert response.status_code == 200
     assert response.json() == {"passed": True, "output": "27 passed"}
+
+
+def test_secret_check_never_returns_secret_value(monkeypatch, tmp_path):
+    fake = "ghp_" + "A" * 30
+    (tmp_path / "app.py").write_text(f"token = '{fake}'\n")
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    response = client.get("/secret-check")
+    assert response.status_code == 200
+    assert response.json()["safe"] is False
+    assert fake not in response.text
+    assert main_module.redact_secrets(fake) == "[REDACTED SECRET]"
