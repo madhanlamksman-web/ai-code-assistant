@@ -84,7 +84,7 @@ def test_chat_stream_sends_last_six_messages(monkeypatch):
             captured["messages"] = messages
             yield "Remembered"
 
-    monkeypatch.setattr(main_module, "get_provider", RecordingProvider)
+    monkeypatch.setattr(main_module, "get_provider", lambda model=None: RecordingProvider())
     history = []
     for index in range(8):
         role = "assistant" if index % 2 else "user"
@@ -241,7 +241,7 @@ def test_chat_stream_includes_selected_file(monkeypatch):
             captured["messages"] = messages
             yield "I read the file"
 
-    monkeypatch.setattr(main_module, "get_provider", RecordingProvider)
+    monkeypatch.setattr(main_module, "get_provider", lambda model=None: RecordingProvider())
     response = client.post(
         "/chat/stream",
         json={"message": "Explain this", "code_file": "README.md"},
@@ -302,7 +302,7 @@ def test_chat_stream_auto_search_shows_used_files(monkeypatch, tmp_path):
             captured["messages"] = messages
             yield "I used the relevant file"
 
-    monkeypatch.setattr(main_module, "get_provider", RecordingProvider)
+    monkeypatch.setattr(main_module, "get_provider", lambda model=None: RecordingProvider())
     response = client.post(
         "/chat/stream",
         json={"message": "Explain alpha search", "code_file": "Auto"},
@@ -341,7 +341,7 @@ def test_suggest_approve_reject_and_undo_change(monkeypatch, tmp_path):
         def generate(self, prompt):
             return "def add(a, b):\n    return a + b + 1\n"
 
-    monkeypatch.setattr(main_module, "get_provider", RecordingProvider)
+    monkeypatch.setattr(main_module, "get_provider", lambda model=None: RecordingProvider())
     response = client.post(
         "/suggest-change",
         json={"file": "practice/practice.py", "instruction": "Add one"},
@@ -378,7 +378,7 @@ def test_suggest_change_rejects_changed_empty_and_cross_site(monkeypatch, tmp_pa
         def generate(self, prompt):
             return " "
 
-    monkeypatch.setattr(main_module, "get_provider", RecordingProvider)
+    monkeypatch.setattr(main_module, "get_provider", lambda model=None: RecordingProvider())
     empty = client.post(
         "/suggest-change",
         json={"file": "practice.py", "instruction": "Change it"},

@@ -55,6 +55,7 @@ class ChatRequest(BaseModel):
     message: str
     history: list[ChatMessage] = Field(default_factory=list)
     code_file: str | None = None
+    model: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -753,7 +754,7 @@ def health() -> dict[str, str]:
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
-    provider = get_provider()
+    provider = get_provider(request.model)
     return ChatResponse(
         response=provider.generate(request.message),
         provider=provider.__class__.__name__,
@@ -762,7 +763,7 @@ def chat(request: ChatRequest) -> ChatResponse:
 
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest) -> StreamingResponse:
-    provider = get_provider()
+    provider = get_provider(request.model)
     recent_messages = request.history[-5:]
     messages = [{"role": "system", "content": ANSWER_STYLE}] + [
         {"role": message.role, "content": message.content}

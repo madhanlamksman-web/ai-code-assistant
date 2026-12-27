@@ -148,6 +148,12 @@
           </label>
           <select id="code-file" aria-label="Choose a project file" hidden></select>
         </div>
+        <label>Model
+          <select id="model-choice">
+            <option value="qwen2.5-coder:1.5b">Fast</option>
+            <option value="qwen2.5-coder:7b">Smart</option>
+          </select>
+        </label>
         <button id="new-chat" type="button">New chat</button>
       </div>
       <form id="chat-form">
@@ -223,7 +229,13 @@
       let currentSuggestionId = null;
       let currentSuggestionFile = null;
       let currentAgentId = null;
-      const conversation = [];
+      const conversation = JSON.parse(localStorage.getItem("ai-code-assistant-chat") || "[]");
+      const modelChoice = document.getElementById("model-choice");
+      modelChoice.value = localStorage.getItem("ai-code-assistant-model") || "qwen2.5-coder:1.5b";
+      modelChoice.addEventListener("change", () => localStorage.setItem("ai-code-assistant-model", modelChoice.value));
+      function saveConversation() {
+        localStorage.setItem("ai-code-assistant-chat", JSON.stringify(conversation.slice(-50)));
+      }
       const codeSearchForm = document.getElementById("code-search-form");
       const codeSearchQuery = document.getElementById("code-search-query");
       const codeSearchResults = document.getElementById("code-search-results");
@@ -438,13 +450,20 @@
         chatLog.appendChild(message);
         if (remember) {
           conversation.push({ role, content: text });
+          saveConversation();
         }
         chatLog.scrollTop = chatLog.scrollHeight;
         return message;
       }
 
+      for (const saved of [...conversation]) {
+        conversation.splice(conversation.indexOf(saved), 1);
+        addMessage(saved.role, saved.content);
+      }
+
       newChatButton.addEventListener("click", () => {
         conversation.length = 0;
+        saveConversation();
         chatLog.replaceChildren();
         messageInput.value = "";
         messageInput.focus();
@@ -550,7 +569,8 @@
               history: conversation.slice(-5),
               code_file: askAboutCode.checked
                 ? codeFileSelect.value
-                : null
+                : null,
+              model: modelChoice.value
             })
           });
 
@@ -593,6 +613,7 @@
             }
           }
           conversation.push({ role: "assistant", content: streamText });
+          saveConversation();
         } catch (error) {
           assistantMessage.className = "message assistant error";
           assistantMessage.textContent =

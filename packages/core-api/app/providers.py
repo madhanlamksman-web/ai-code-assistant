@@ -130,10 +130,13 @@ class OllamaProvider(LLMProvider):
             ) from exc
 
 
-def get_provider() -> LLMProvider:
+ALLOWED_MODELS = {"qwen2.5-coder:1.5b", "qwen2.5-coder:7b"}
+
+
+def get_provider(model: str | None = None) -> LLMProvider:
     provider_name = os.getenv("LLM_PROVIDER", "mock").lower()
     if provider_name == "ollama":
-        model = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:1.5b")
+        model = model if model in ALLOWED_MODELS else os.getenv("OLLAMA_MODEL", "qwen2.5-coder:1.5b")
         base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         return OllamaProvider(model=model, base_url=base_url)
     return MockLLMProvider()

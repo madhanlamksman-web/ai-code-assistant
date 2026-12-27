@@ -2,7 +2,7 @@ import io
 import json
 from unittest.mock import patch
 
-from app.providers import MockLLMProvider, OllamaProvider
+from app.providers import get_provider, MockLLMProvider, OllamaProvider
 
 
 def test_mock_provider():
@@ -44,3 +44,9 @@ def test_ollama_stream_uses_qwen_model_and_yields_chunks():
     assert body["stream"] is True
     assert body["options"]["num_ctx"] == 32768
     assert request.full_url == "http://localhost:11434/api/chat"
+
+
+def test_provider_model_choice_is_allowlisted(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    assert get_provider("qwen2.5-coder:7b").model == "qwen2.5-coder:7b"
+    assert get_provider("bad-model").model == "qwen2.5-coder:1.5b"
