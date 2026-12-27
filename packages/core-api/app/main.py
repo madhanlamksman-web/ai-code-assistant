@@ -2,6 +2,7 @@ from pathlib import Path
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import urllib.error
@@ -129,11 +130,84 @@ def keyword_tokens(text: str) -> set[str]:
         "which",
         "with",
     }
+    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
     return {
         token
-        for token in re.findall(r"[A-Za-z0-9_]+", text.lower())
+        for token in re.findall(r"[A-Za-z0-9]+", expanded.lower())
         if len(token) >= 3 and token not in stop_words
     }
+
+
+def search_code_chunks(question: str, limit: int = 5) -> list[dict]:
+    """Rank small code chunks with BM25 so answers cite exact line ranges."""
+    keywords = keyword_tokens(question)
+    if not keywords:
+        return []
+    project = PROJECT_ROOT.resolve()
+    chunks = []
+    for path in sorted(project.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(project).as_posix()
+        if not is_safe_project_file(relative) or Path(relative).suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        if "/tests/" in f"/{relative.lower()}" and not (keywords & {"test", "tests", "pytest", "testing"}):
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for start in range(0, max(len(lines), 1), 30):
+            part = lines[start:start + 40]
+            if not part:
+                continue
+            text = "\n".join(part)
+            tokens = []
+            expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+            tokens = re.findall(r"[a-z0-9]+", expanded.lower())
+            chunks.append({
+                "file": relative,
+                "start_line": start + 1,
+                "end_line": start + len(part),
+                "snippet": text[:1200],
+                "tokens": tokens,
+            })
+    if not chunks:
+        return []
+    average_length = sum(len(c["tokens"]) for c in chunks) / len(chunks)
+    document_frequency = {
+        keyword: sum(keyword in c["tokens"] for c in chunks)
+        for keyword in keywords
+    }
+    results = []
+    for chunk in chunks:
+        score = 0.0
+        length = max(len(chunk["tokens"]), 1)
+        for keyword in keywords:
+            frequency = chunk["tokens"].count(keyword)
+            if not frequency:
+                continue
+            df = document_frequency[keyword]
+            idf = math.log(1 + (len(chunks) - df + 0.5) / (df + 0.5))
+            score += idf * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * length / max(average_length, 1)))
+            if keyword in chunk["file"].lower():
+                score += 1.5
+        if score > 0:
+            snippet = chunk["snippet"]
+            lower_snippet = snippet.lower()
+            positions = [lower_snippet.find(keyword) for keyword in keywords if keyword in lower_snippet]
+            if positions and min(positions) > 300:
+                start = max(0, min(positions) - 300)
+                snippet = snippet[start:start + 1200]
+            results.append({
+                "file": chunk["file"],
+                "start_line": chunk["start_line"],
+                "end_line": chunk["end_line"],
+                "snippet": snippet,
+                "score": round(score, 3),
+            })
+    results.sort(key=lambda item: (-item["score"], item["file"], item["start_line"]))
+    return results[:max(1, min(limit, 10))]
 
 
 def find_relevant_project_files(question: str) -> list[tuple[str, str, bool]]:
@@ -397,6 +471,11 @@ def project_files() -> dict[str, list[str]]:
         files.append(relative)
 
     return {"files": files}
+
+
+@app.get("/code-search")
+def code_search(q: str, limit: int = 5) -> dict:
+    return {"query": q, "results": search_code_chunks(q, limit)}
 
 
 @app.post("/agent/run")

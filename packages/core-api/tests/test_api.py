@@ -472,3 +472,14 @@ def test_preview_only_serves_workspace_html_sandboxed(monkeypatch, tmp_path):
     assert response.headers["content-security-policy"] == "sandbox allow-scripts"
     assert client.get("/preview/abc123/secret.txt").status_code == 404
     assert client.get("/preview/abc123/../secret.txt").status_code == 404
+
+
+def test_smart_code_search_returns_line_ranges():
+    response = client.get("/code-search", params={"q": "preview workspace html"})
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert results
+    assert any(result["file"].endswith("main.py") for result in results)
+    assert results[0]["start_line"] >= 1
+    assert results[0]["end_line"] >= results[0]["start_line"]
+    assert "preview" in results[0]["snippet"].lower()
