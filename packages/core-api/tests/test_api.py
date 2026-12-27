@@ -505,3 +505,20 @@ def test_secret_check_never_returns_secret_value(monkeypatch, tmp_path):
     assert response.json()["safe"] is False
     assert fake not in response.text
     assert main_module.redact_secrets(fake) == "[REDACTED SECRET]"
+
+
+def test_git_status_and_save(monkeypatch):
+    calls = []
+    class Result:
+        returncode = 0
+        stdout = " M app.py\n"
+        stderr = ""
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return Result()
+    monkeypatch.setattr(main_module.subprocess, "run", fake_run)
+    monkeypatch.setattr(main_module, "secret_check", lambda: [])
+    assert client.get("/git-status").json()["clean"] is False
+    assert client.post("/git-save", json={"message": "Save work"}).json()["saved"] is True
+    assert ["git", "add", "."] in calls
+    assert ["git", "commit", "-m", "Save work"] in calls

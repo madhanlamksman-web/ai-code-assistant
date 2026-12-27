@@ -164,6 +164,11 @@
       <h2>Project tests</h2>
       <button id="run-tests" type="button">Run tests</button>
       <pre id="test-output"></pre>
+      <h2>Git save</h2>
+      <button id="git-status" type="button">Git status</button>
+      <input id="git-message" type="text" aria-label="Git save message">
+      <button id="git-save" type="button">Save with Git</button>
+      <pre id="git-output"></pre>
       <h2>Secret safety</h2>
       <button id="secret-check" type="button">Check secrets</button>
       <pre id="secret-output"></pre>
@@ -257,6 +262,15 @@
         const response = await fetch("/secret-check");
         const data = await response.json();
         output.textContent = data.safe ? "Safe: no secrets found." : data.findings.map(f => `${f.file}:${f.line} ${f.type}`).join("\n");
+      });
+      document.getElementById("git-status").addEventListener("click", async () => {
+        const data = await (await fetch("/git-status")).json();
+        document.getElementById("git-output").textContent = data.clean ? "Clean: no changes." : data.output;
+      });
+      document.getElementById("git-save").addEventListener("click", async () => {
+        const response = await fetch("/git-save", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:document.getElementById("git-message").value})});
+        const data = await response.json();
+        document.getElementById("git-output").textContent = data.output || data.detail || "Done";
       });
       codeSearchForm.addEventListener("submit", async (event) => {
         event.preventDefault();

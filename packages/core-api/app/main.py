@@ -86,6 +86,10 @@ class AgentStopRequest(BaseModel):
     agent_id: str
 
 
+class GitSaveRequest(BaseModel):
+    message: str
+
+
 def is_safe_project_file(relative_path: str) -> bool:
     if not relative_path:
         return False
@@ -528,6 +532,31 @@ def run_tests(http_request: Request) -> dict:
         return {"passed": False, "output": "Tests timed out after 120 seconds."}
     output = (result.stdout + result.stderr)[-4000:]
     return {"passed": result.returncode == 0, "output": output}
+
+
+@app.get("/git-status")
+def git_status() -> dict:
+    result = subprocess.run(
+        ["git", "status", "--short"], cwd=PROJECT_ROOT,
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    return {"clean": not result.stdout.strip(), "output": result.stdout[-4000:]}
+
+
+@app.post("/git-save")
+def git_save(request: GitSaveRequest, http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    message = request.message.strip()
+    if not message or len(message) > 100 or "\n" in message:
+        raise HTTPException(status_code=400, detail="Write a short save message.")
+    if secret_check():
+        raise HTTPException(status_code=409, detail="Secret found. Remove it before Git save.")
+    subprocess.run(["git", "add", "."], cwd=PROJECT_ROOT, timeout=30, check=False)
+    result = subprocess.run(
+        ["git", "commit", "-m", message], cwd=PROJECT_ROOT,
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    return {"saved": result.returncode == 0, "output": (result.stdout + result.stderr)[-4000:]}
 
 
 @app.get("/secret-check")
