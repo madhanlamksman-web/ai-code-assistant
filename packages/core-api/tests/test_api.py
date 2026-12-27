@@ -449,12 +449,12 @@ def test_large_project_file_is_reported(monkeypatch):
     assert truncated is True
 
 
-def test_home_page_has_three_tabs():
+def test_home_page_has_four_tabs():
     response = client.get("/")
     assert response.status_code == 200
-    for label in ("Chat", "Agent", "Edit file"):
+    for label in ("Chat", "Agent", "Edit file", "Website"):
         assert label in response.text
-    for panel in ('id="tab-chat"', 'id="tab-agent"', 'id="tab-edit"'):
+    for panel in ('id="tab-chat"', 'id="tab-agent"', 'id="tab-edit"', 'id="tab-website"'):
         assert panel in response.text
 
 
@@ -535,3 +535,101 @@ def test_interview_summary_button_exists():
     page = client.get("/").text
     assert 'id="interview-summary"' in page
     assert "Explain my AI Code Assistant project for an interview" in page
+
+
+def website_payload(**changes):
+    payload = {
+        "business_name": "Bagya Dental Clinic",
+        "business_type": "clinic",
+        "phone": "99520 09391",
+        "address": "29, Hospital Road, Kanchipuram",
+        "services": "Dental checkup, Cleaning, Braces",
+        "timings": "Mon-Sat 10 AM - 8 PM",
+    }
+    payload.update(changes)
+    return payload
+
+
+def test_generate_website_success_unique_and_preview(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    first = client.post("/generate-website", json=website_payload())
+    second = client.post("/generate-website", json=website_payload())
+
+    assert first.status_code == 200
+    assert first.json()["slug"] == "bagya-dental-clinic"
+    assert second.json()["slug"] == "bagya-dental-clinic-2"
+    generated = tmp_path / "workspace" / "generated-websites" / "bagya-dental-clinic.html"
+    assert generated.is_file()
+    page = generated.read_text(encoding="utf-8")
+    assert "Demo concept — not the official website" in page
+    assert 'href="tel:+919952009391"' in page
+    assert "https://wa.me/919952009391" in page
+    assert "Dental checkup" in page
+    assert "29, Hospital Road, Kanchipuram" in page
+
+    listing = client.get("/generated-websites")
+    assert [item["slug"] for item in listing.json()["websites"]] == [
+        "bagya-dental-clinic",
+        "bagya-dental-clinic-2",
+    ]
+    preview = client.get(first.json()["preview_url"])
+    assert preview.status_code == 200
+    assert preview.headers["content-security-policy"] == "sandbox allow-scripts"
+
+
+def test_generate_website_escapes_user_input(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    response = client.post(
+        "/generate-website",
+        json=website_payload(
+            business_name='<script>alert("x")</script> Salon',
+            business_type="salon",
+            address='<img src=x onerror=alert(1)>',
+            services='<b>Haircut</b>, Facial',
+        ),
+    )
+    assert response.status_code == 200
+    page = client.get(response.json()["preview_url"]).text
+    assert '<script>alert("x")</script>' not in page
+    assert "&lt;script&gt;" in page
+    assert "<img src=x" not in page
+    assert "&lt;b&gt;Haircut&lt;/b&gt;" in page
+
+
+def test_generate_website_rejects_invalid_details(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    assert client.post(
+        "/generate-website", json=website_payload(phone="123")
+    ).status_code == 400
+    assert client.post(
+        "/generate-website", json=website_payload(business_name="!!!")
+    ).status_code == 400
+    assert client.post(
+        "/generate-website", json=website_payload(business_type="bank")
+    ).status_code == 400
+    assert client.post(
+        "/generate-website", json=website_payload(services="")
+    ).status_code == 400
+    assert not (tmp_path / "workspace" / "generated-websites").exists()
+
+
+def test_generated_website_preview_blocks_path_traversal(monkeypatch, tmp_path):
+    folder = tmp_path / "workspace" / "generated-websites"
+    folder.mkdir(parents=True)
+    (folder / "demo.html").write_text("<h1>Demo</h1>", encoding="utf-8")
+    (tmp_path / "secret.html").write_text("secret", encoding="utf-8")
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+
+    assert client.get("/generated-websites/demo.html").status_code == 200
+    assert client.get("/generated-websites/../secret.html").status_code == 404
+    assert client.get("/generated-websites/%2e%2e%2fsecret.html").status_code == 404
+    assert client.get("/generated-websites/demo.txt").status_code == 404
+
+
+def test_website_tab_form_exists():
+    page = client.get("/").text
+    assert 'id="website-form"' in page
+    assert 'id="generate-website"' in page
+    assert "Client Website Generator" in page
+    assert 'fetch("/generate-website"' in page
+    assert 'id="website-preview"' in page

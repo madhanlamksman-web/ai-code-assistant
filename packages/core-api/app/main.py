@@ -1,6 +1,7 @@
 from pathlib import Path
 import difflib
 import hashlib
+import html
 import json
 import math
 import os
@@ -11,7 +12,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Iterator
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -90,6 +91,15 @@ class GitSaveRequest(BaseModel):
     message: str
 
 
+class WebsiteRequest(BaseModel):
+    business_name: str = Field(max_length=80)
+    business_type: str = Field(max_length=30)
+    phone: str = Field(max_length=25)
+    address: str = Field(max_length=200)
+    services: str = Field(max_length=800)
+    timings: str = Field(default="", max_length=80)
+
+
 def is_safe_project_file(relative_path: str) -> bool:
     if not relative_path:
         return False
@@ -97,6 +107,8 @@ def is_safe_project_file(relative_path: str) -> bool:
         return False
 
     parts = Path(relative_path).parts
+    if parts[:2] == ("workspace", "generated-websites"):
+        return False
     if any(part in BLOCKED_NAMES for part in parts):
         return False
     if any(part == ".env" or part.startswith(".env.") for part in parts):
@@ -498,6 +510,177 @@ def validate_agent_files(plan: dict, workspace: Path) -> tuple[list[tuple[str, s
         seen.add(relative)
         safe_files.append((relative, content))
     return safe_files, errors
+
+
+BUSINESS_TYPES = {
+    "clinic": ("Clinic", "🏥", "#0e7490", "#083344"),
+    "shop": ("Shop", "🛍️", "#b45309", "#451a03"),
+    "salon": ("Salon", "✂️", "#be185d", "#500724"),
+    "restaurant": ("Restaurant", "🍽️", "#c2410c", "#431407"),
+    "gym": ("Gym", "🏋️", "#15803d", "#052e16"),
+    "boutique": ("Boutique", "👗", "#7e22ce", "#3b0764"),
+    "tuition": ("Tuition Centre", "🎓", "#1d4ed8", "#172554"),
+    "creator": ("Creator", "🎥", "#0f766e", "#042f2e"),
+    "other": ("Business", "💼", "#334155", "#0f172a"),
+}
+
+
+def generated_websites_dir() -> Path:
+    return (PROJECT_ROOT / "workspace" / "generated-websites").resolve()
+
+
+def website_slug(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:50].strip("-")
+    return slug or "business"
+
+
+def clean_phone(raw_phone: str) -> str:
+    digits = re.sub(r"\D", "", raw_phone)
+    if len(digits) == 10:
+        digits = "91" + digits
+    if not 10 <= len(digits) <= 15:
+        raise HTTPException(status_code=400, detail="Enter a correct phone number.")
+    return digits
+
+
+def render_business_website(request: WebsiteRequest, phone_digits: str) -> str:
+    label, icon, accent, dark = BUSINESS_TYPES[request.business_type]
+    name = html.escape(request.business_name.strip())
+    address = html.escape(request.address.strip())
+    timings = html.escape(request.timings.strip())
+    services = [item.strip() for item in request.services.split(",") if item.strip()]
+    service_cards = "\n".join(
+        f'<div class="card"><span>{icon}</span><h3>{html.escape(service)}</h3></div>'
+        for service in services
+    )
+    service_options = "\n".join(
+        f'<option value="{html.escape(service, quote=True)}">{html.escape(service)}</option>'
+        for service in services
+    )
+    timings_html = f'<p class="timings">🕒 {timings}</p>' if timings else ""
+    whatsapp_text = quote(f"Hello {request.business_name.strip()}, I want to know more.")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{name} — {label}</title>
+<meta name="description" content="{name} in Kanchipuram. Call or WhatsApp us.">
+<style>
+*{{box-sizing:border-box}}body{{margin:0;font-family:system-ui,Arial,sans-serif;color:#1f2937;background:#f8fafc}}
+.demo{{background:#facc15;color:#111827;text-align:center;padding:10px;font-weight:700;font-size:14px}}
+header{{background:linear-gradient(135deg,{dark},{accent});color:#fff;padding:56px 20px;text-align:center}}
+header .icon{{font-size:52px}}h1{{margin:10px 0;font-size:40px;line-height:1.1}}header p{{opacity:.92}}
+.actions{{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:24px}}
+.btn{{display:inline-block;padding:14px 22px;border-radius:999px;background:#fff;color:{dark};font-weight:800;text-decoration:none}}
+.btn.whatsapp{{background:#22c55e;color:#fff}}
+main{{max-width:900px;margin:auto;padding:28px 18px 90px}}h2{{color:{dark}}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}}
+.card{{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:20px;text-align:center}}
+.card span{{font-size:30px}}.panel{{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:22px;margin-top:22px}}
+label{{display:block;font-weight:700;margin:14px 0 6px}}input,select,textarea{{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px}}
+button{{width:100%;margin-top:18px;padding:14px;border:0;border-radius:999px;background:{accent};color:#fff;font-size:16px;font-weight:800;cursor:pointer}}
+footer{{text-align:center;color:#64748b;padding:24px}}.timings{{font-weight:700}}
+</style>
+</head>
+<body>
+<div class="demo">Demo concept — not the official website</div>
+<header><div class="icon">{icon}</div><h1>{name}</h1><p>{label} • Kanchipuram</p>
+<div class="actions"><a class="btn" href="tel:+{phone_digits}">📞 Call now</a>
+<a class="btn whatsapp" href="https://wa.me/{phone_digits}?text={whatsapp_text}">WhatsApp</a></div></header>
+<main>
+<h2>Our services</h2><div class="grid">{service_cards}</div>
+<section class="panel"><h2>Visit us</h2><p>📍 {address}</p>{timings_html}
+<p><a href="https://www.google.com/maps/search/?api=1&amp;query={quote(request.business_name.strip() + ' ' + request.address.strip())}">Open in Google Maps</a></p></section>
+<section class="panel"><h2>Book / Enquire</h2>
+<form id="enquiry-form">
+<label for="customer-name">Your name</label><input id="customer-name" required>
+<label for="customer-phone">Your phone</label><input id="customer-phone" inputmode="tel" required>
+<label for="service">Service</label><select id="service">{service_options}</select>
+<label for="message">Message</label><textarea id="message" rows="3"></textarea>
+<button type="submit">Send on WhatsApp</button></form></section>
+</main>
+<footer>{name} • Demo made with CodeWithMadhan</footer>
+<script>
+document.getElementById("enquiry-form").addEventListener("submit", function (event) {{
+  event.preventDefault();
+  const text = "Hello, I am " + document.getElementById("customer-name").value +
+    ". My phone: " + document.getElementById("customer-phone").value +
+    ". Service: " + document.getElementById("service").value +
+    ". " + document.getElementById("message").value;
+  window.open("https://wa.me/{phone_digits}?text=" + encodeURIComponent(text), "_blank");
+}});
+</script>
+</body>
+</html>
+"""
+
+
+@app.post("/generate-website")
+def generate_website(request: WebsiteRequest, http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    name = request.business_name.strip()
+    if len(name) < 2 or not re.search(r"[A-Za-z0-9]", name):
+        raise HTTPException(status_code=400, detail="Enter the business name.")
+    if request.business_type not in BUSINESS_TYPES:
+        raise HTTPException(status_code=400, detail="Choose a correct business type.")
+    if not request.address.strip():
+        raise HTTPException(status_code=400, detail="Enter the business address.")
+    services = [item.strip() for item in request.services.split(",") if item.strip()]
+    if not services or len(services) > 12 or any(len(item) > 60 for item in services):
+        raise HTTPException(status_code=400, detail="Enter 1 to 12 services, separated by commas.")
+    phone_digits = clean_phone(request.phone)
+
+    folder = generated_websites_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    base_slug = website_slug(name)
+    slug = base_slug
+    number = 2
+    while (folder / f"{slug}.html").exists():
+        slug = f"{base_slug}-{number}"
+        number += 1
+    target = (folder / f"{slug}.html").resolve()
+    if not target.is_relative_to(folder):
+        raise HTTPException(status_code=400, detail="Invalid website name.")
+    target.write_text(render_business_website(request, phone_digits), encoding="utf-8")
+    return {
+        "business_name": name,
+        "slug": slug,
+        "file": f"workspace/generated-websites/{slug}.html",
+        "preview_url": f"/generated-websites/{slug}.html",
+    }
+
+
+@app.get("/generated-websites")
+def list_generated_websites() -> dict:
+    folder = generated_websites_dir()
+    if not folder.is_dir():
+        return {"websites": []}
+    websites = [
+        {"slug": path.stem, "preview_url": f"/generated-websites/{path.name}"}
+        for path in sorted(folder.glob("*.html"), key=lambda item: item.stem)
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]*\.html", path.name)
+    ]
+    return {"websites": websites}
+
+
+@app.get("/generated-websites/{filename}")
+def preview_generated_website(filename: str) -> FileResponse:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.html", filename):
+        raise HTTPException(status_code=404, detail="Website preview not found.")
+    folder = generated_websites_dir()
+    target = (folder / filename).resolve()
+    if not target.is_relative_to(folder) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Website preview not found.")
+    return FileResponse(
+        target,
+        media_type="text/html",
+        headers={
+            "Content-Security-Policy": "sandbox allow-scripts",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
 
 
 @app.get("/project-files")

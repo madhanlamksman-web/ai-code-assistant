@@ -1,4 +1,4 @@
-# AI Code Assistant - Stage 1 and Stage 2
+# AI Code Assistant — v13 Client Website Generator
 
 This project is a small FastAPI backend with a chat web page. It has a health check, a chat endpoint, a provider that works without an API key, an Ollama provider, and a simple browser interface.
 
@@ -101,3 +101,17 @@ docker compose up --build
 ```
 
 Open http://127.0.0.1:8000. Docker uses Ollama on the host computer.
+
+## Client Website Generator (v13)
+
+Open the **Website** tab, enter the business name, type (clinic, shop, salon,
+restaurant, gym, boutique, tuition, creator or other), phone/WhatsApp number,
+address, services separated by commas, and optional timings. Click
+**Generate Demo**. The app creates a mobile-friendly demo page in
+`workspace/generated-websites/<business-name>.html` with call and WhatsApp
+buttons, services, address, Google Maps link, and a WhatsApp enquiry form.
+Every demo shows: “Demo concept — not the official website.”
+
+Check the business name, phone and address before sending a demo to a
+customer. If the input details are wrong, the demo will show wrong details.
+Generated demos are not committed to Git because `workspace/` is ignored.
