@@ -522,3 +522,10 @@ def test_git_status_and_save(monkeypatch):
     assert client.post("/git-save", json={"message": "Save work"}).json()["saved"] is True
     assert ["git", "add", "."] in calls
     assert ["git", "commit", "-m", "Save work"] in calls
+
+
+def test_explain_error_button_exists():
+    page = client.get("/").text
+    assert 'id="error-text"' in page
+    assert 'id="explain-error"' in page
+    assert "Explain this error in simple English" in page
