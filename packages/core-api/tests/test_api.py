@@ -633,3 +633,114 @@ def test_website_tab_form_exists():
     assert "Client Website Generator" in page
     assert 'fetch("/generate-website"' in page
     assert 'id="website-preview"' in page
+
+
+def ppt_payload(**changes):
+    payload = {
+        "title": "StudyFlow Project",
+        "subtitle": "Student Task Manager",
+        "author": "Madhan P",
+        "theme": "blue-professional",
+        "slides": "Introduction\nWhat is StudyFlow\nWhy students need it\n\nFeatures\nTasks\nQuestion papers\nAI assistant",
+    }
+    payload.update(changes)
+    return payload
+
+
+def test_ppt_themes_count_is_20():
+    assert len(main_module.PPT_THEMES) == 20
+    page = client.get("/").text
+    assert page.count('class="theme-card"') == 20
+    for theme in main_module.PPT_THEMES:
+        assert f'data-theme="{theme}"' in page
+
+
+def test_generate_ppt_success_download_and_slide_count(monkeypatch, tmp_path):
+    from pptx import Presentation
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    response = client.post("/generate-ppt", json=ppt_payload())
+    assert response.status_code == 200
+    data = response.json()
+    assert data["slug"] == "studyflow-project"
+    assert data["slide_count"] == 4
+    assert data["slide_titles"] == ["Introduction", "Features"]
+    generated = tmp_path / "workspace" / "generated-ppt" / "studyflow-project.pptx"
+    assert generated.is_file()
+    assert len(Presentation(generated).slides) == 4
+    download = client.get(data["download_url"])
+    assert download.status_code == 200
+    assert download.content[:2] == b"PK"
+    listing = client.get("/generated-ppt")
+    assert [item["slug"] for item in listing.json()["presentations"]] == ["studyflow-project"]
+
+
+def test_generate_ppt_few_themes_and_default_outline(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    for theme in ["dark-modern", "pink-creative", "mono-black", "sunset-gradient"]:
+        response = client.post("/generate-ppt", json=ppt_payload(theme=theme, slides=""))
+        assert response.status_code == 200
+        assert response.json()["slide_count"] == 7
+        assert response.json()["slide_titles"][0] == "Introduction"
+
+
+def test_generate_ppt_rejects_invalid(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    assert client.post("/generate-ppt", json=ppt_payload(title="!!!")).status_code == 400
+    assert client.post("/generate-ppt", json=ppt_payload(title="")).status_code == 400
+    assert client.post("/generate-ppt", json=ppt_payload(theme="unknown")).status_code == 400
+    assert client.post("/generate-ppt", json=ppt_payload(slides="H\n" + "\n".join("p" for _ in range(9)))).status_code == 400
+    assert not (tmp_path / "workspace" / "generated-ppt").exists()
+
+
+def test_generated_ppt_download_blocks_traversal(monkeypatch, tmp_path):
+    folder = tmp_path / "workspace" / "generated-ppt"
+    folder.mkdir(parents=True)
+    (folder / "demo.pptx").write_bytes(b"PK demo")
+    (tmp_path / "secret.pptx").write_bytes(b"secret")
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    assert client.get("/generated-ppt/demo.pptx").status_code == 200
+    assert client.get("/generated-ppt/../secret.pptx").status_code == 404
+    assert client.get("/generated-ppt/%2e%2e%2fsecret.pptx").status_code == 404
+    assert client.get("/generated-ppt/demo.txt").status_code == 404
+
+
+def test_ppt_and_tools_tabs_exist():
+    page = client.get("/").text
+    for tab in ["chat", "agent", "edit", "website", "ppt", "tools"]:
+        assert f'data-tab="{tab}"' in page
+        assert f'id="tab-{tab}"' in page
+    assert 'id="ppt-form"' in page
+    assert 'fetch("/generate-ppt"' in page
+    tools_section = page.split('id="tab-tools"', 1)[1]
+    for tool_id in ["interview-summary", "explain-error", "run-tests", "git-save", "secret-check", "code-search-form"]:
+        assert f'id="{tool_id}"' in tools_section
+
+
+def test_generate_ppt_custom_colors_font_shape(monkeypatch, tmp_path):
+    from pptx import Presentation
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    response = client.post("/generate-ppt", json=ppt_payload(
+        use_custom_colors=True, primary_color="#ff6600", background_color="#101820",
+        text_color="#ffffff", font="Georgia", title_size=56,
+        accent_shape="diagonal", footer_text="CodeWithMadhan"))
+    assert response.status_code == 200
+    generated = tmp_path / "workspace" / "generated-ppt" / "studyflow-project.pptx"
+    prs = Presentation(generated)
+    texts = [shape.text_frame.text for slide in prs.slides for shape in slide.shapes if shape.has_text_frame]
+    assert any("CodeWithMadhan" in text for text in texts)
+    fonts = {run.font.name for slide in prs.slides for shape in slide.shapes if shape.has_text_frame
+             for para in shape.text_frame.paragraphs for run in para.runs}
+    assert "Georgia" in fonts
+    page = client.get("/").text
+    for element_id in ["ppt-use-custom", "ppt-primary-color", "ppt-background-color",
+                       "ppt-text-color", "ppt-font", "ppt-title-size",
+                       "ppt-accent-shape", "ppt-footer-text", "ppt-custom-preview"]:
+        assert f'id="{element_id}"' in page
+
+
+def test_generate_ppt_rejects_invalid_custom(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    assert client.post("/generate-ppt", json=ppt_payload(primary_color="red")).status_code == 400
+    assert client.post("/generate-ppt", json=ppt_payload(background_color="#12345")).status_code == 400
+    assert client.post("/generate-ppt", json=ppt_payload(font="Comic Sans")).status_code == 400
+    assert client.post("/generate-ppt", json=ppt_payload(accent_shape="star")).status_code == 400

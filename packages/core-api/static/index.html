@@ -133,6 +133,19 @@
       .website-form label { display:grid; gap:6px; font-weight:700; }
       .website-form input, .website-form select, .website-form textarea { padding:10px; font-size:16px; }
       .tabs { flex-wrap:wrap; }
+      .tab-button { border:1px solid #d1d5db; border-radius:999px; background:white; }
+      .tool-card { border:1px solid #e5e7eb; border-radius:14px; padding:18px; margin:16px 0; background:#fff; }
+      .tool-card h2 { margin-top:0; }
+      .ppt-form { display:grid; gap:10px; }
+      .ppt-form label { display:grid; gap:6px; font-weight:700; }
+      .ppt-form input, .ppt-form textarea { padding:10px; font-size:16px; }
+      .theme-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:8px 0; }
+      .theme-card { display:grid; gap:8px; text-align:left; border:2px solid #e5e7eb; border-radius:14px; padding:12px; background:white; font-size:14px; font-weight:700; }
+      .theme-card[aria-pressed="true"] { border-color:#1d4ed8; box-shadow:0 0 0 3px #bfdbfe; }
+      .theme-swatch { height:52px; border-radius:10px; border:1px solid #e5e7eb; position:relative; overflow:hidden; }
+      .theme-swatch::after { content:""; position:absolute; left:0; right:0; top:0; height:10px; background:var(--accent); }
+      .theme-swatch::before { content:"Aa"; position:absolute; left:12px; top:16px; font-size:22px; color:var(--accent); }
+      @media (max-width:640px){ body{margin:20px auto} .toolbar{flex-wrap:wrap;gap:10px} }
     </style>
   </head>
   <body>
@@ -142,6 +155,8 @@
       <button class="tab-button" type="button" data-tab="agent" aria-selected="false">Agent</button>
       <button class="tab-button" type="button" data-tab="edit" aria-selected="false">Edit file</button>
       <button class="tab-button" type="button" data-tab="website" aria-selected="false">Website</button>
+      <button class="tab-button" type="button" data-tab="ppt" aria-selected="false">PPT</button>
+      <button class="tab-button" type="button" data-tab="tools" aria-selected="false">Tools</button>
     </nav>
 
     <section id="tab-chat" class="tab-panel">
@@ -166,28 +181,6 @@
         <button id="send" type="submit">Send</button>
       </form>
       <div id="chat-log" role="log" aria-live="polite"></div>
-      <h2>Interview summary</h2>
-      <button id="interview-summary" type="button">Explain my project</button>
-      <h2>Explain error and fix</h2>
-      <textarea id="error-text" aria-label="Paste error"></textarea>
-      <button id="explain-error" type="button">Explain error</button>
-      <h2>Project tests</h2>
-      <button id="run-tests" type="button">Run tests</button>
-      <pre id="test-output"></pre>
-      <h2>Git save</h2>
-      <button id="git-status" type="button">Git status</button>
-      <input id="git-message" type="text" aria-label="Git save message">
-      <button id="git-save" type="button">Save with Git</button>
-      <pre id="git-output"></pre>
-      <h2>Secret safety</h2>
-      <button id="secret-check" type="button">Check secrets</button>
-      <pre id="secret-output"></pre>
-      <h2>Smart code search</h2>
-      <form id="code-search-form">
-        <input id="code-search-query" type="text" aria-label="Search code">
-        <button type="submit">Search code</button>
-      </form>
-      <div id="code-search-results"></div>
     </section>
 
     <section id="tab-agent" class="tab-panel" hidden>
@@ -251,6 +244,93 @@
       <iframe id="website-preview" title="Client website preview" sandbox="allow-scripts" hidden></iframe>
       <h3>Generated websites</h3>
       <ul id="website-list"></ul>
+    </section>
+
+    <section id="tab-ppt" class="tab-panel" hidden>
+      <h2>PPT Generator</h2>
+      <p class="hint">Choose one of 20 designs, add your slides, download a PowerPoint file. Leave slides empty for a ready 5-slide outline.</p>
+      <form id="ppt-form" class="ppt-form">
+        <label>Presentation title <input id="ppt-title" type="text" required maxlength="100"></label>
+        <label>Subtitle / topic <input id="ppt-subtitle" type="text" maxlength="160"></label>
+        <label>Your name (optional) <input id="ppt-author" type="text" maxlength="60"></label>
+        <div><strong>Choose design (20 themes)</strong>
+        <div id="ppt-theme-grid" class="theme-grid">
+          <button class="theme-card" type="button" data-theme="blue-professional" aria-pressed="true"><span class="theme-swatch" style="background:#eff6ff;--accent:#1d4ed8"></span>Blue Professional</button>
+          <button class="theme-card" type="button" data-theme="dark-modern" aria-pressed="false"><span class="theme-swatch" style="background:#0f172a;--accent:#38bdf8"></span>Dark Modern</button>
+          <button class="theme-card" type="button" data-theme="pink-creative" aria-pressed="false"><span class="theme-swatch" style="background:#fdf2f8;--accent:#db2777"></span>Pink Creative</button>
+          <button class="theme-card" type="button" data-theme="green-fresh" aria-pressed="false"><span class="theme-swatch" style="background:#f0fdf4;--accent:#16a34a"></span>Green Fresh</button>
+          <button class="theme-card" type="button" data-theme="orange-bold" aria-pressed="false"><span class="theme-swatch" style="background:#fff7ed;--accent:#ea580c"></span>Orange Bold</button>
+          <button class="theme-card" type="button" data-theme="minimal-white" aria-pressed="false"><span class="theme-swatch" style="background:#ffffff;--accent:#111827"></span>Minimal White</button>
+          <button class="theme-card" type="button" data-theme="purple-royal" aria-pressed="false"><span class="theme-swatch" style="background:#f5f3ff;--accent:#7c3aed"></span>Purple Royal</button>
+          <button class="theme-card" type="button" data-theme="teal-ocean" aria-pressed="false"><span class="theme-swatch" style="background:#f0fdfa;--accent:#0f766e"></span>Teal Ocean</button>
+          <button class="theme-card" type="button" data-theme="red-energy" aria-pressed="false"><span class="theme-swatch" style="background:#fef2f2;--accent:#dc2626"></span>Red Energy</button>
+          <button class="theme-card" type="button" data-theme="golden-luxury" aria-pressed="false"><span class="theme-swatch" style="background:#fffbeb;--accent:#b45309"></span>Golden Luxury</button>
+          <button class="theme-card" type="button" data-theme="navy-corporate" aria-pressed="false"><span class="theme-swatch" style="background:#e0e7ff;--accent:#1e3a8a"></span>Navy Corporate</button>
+          <button class="theme-card" type="button" data-theme="mint-soft" aria-pressed="false"><span class="theme-swatch" style="background:#ecfdf5;--accent:#059669"></span>Mint Soft</button>
+          <button class="theme-card" type="button" data-theme="sunset-gradient" aria-pressed="false"><span class="theme-swatch" style="background:#fff1f2;--accent:#f97316"></span>Sunset Gradient</button>
+          <button class="theme-card" type="button" data-theme="sky-light" aria-pressed="false"><span class="theme-swatch" style="background:#f0f9ff;--accent:#0284c7"></span>Sky Light</button>
+          <button class="theme-card" type="button" data-theme="rose-elegant" aria-pressed="false"><span class="theme-swatch" style="background:#fff1f2;--accent:#e11d48"></span>Rose Elegant</button>
+          <button class="theme-card" type="button" data-theme="lime-pop" aria-pressed="false"><span class="theme-swatch" style="background:#f7fee7;--accent:#65a30d"></span>Lime Pop</button>
+          <button class="theme-card" type="button" data-theme="indigo-tech" aria-pressed="false"><span class="theme-swatch" style="background:#eef2ff;--accent:#4f46e5"></span>Indigo Tech</button>
+          <button class="theme-card" type="button" data-theme="brown-earth" aria-pressed="false"><span class="theme-swatch" style="background:#fef3c7;--accent:#92400e"></span>Brown Earth</button>
+          <button class="theme-card" type="button" data-theme="cyan-future" aria-pressed="false"><span class="theme-swatch" style="background:#ecfeff;--accent:#0891b2"></span>Cyan Future</button>
+          <button class="theme-card" type="button" data-theme="mono-black" aria-pressed="false"><span class="theme-swatch" style="background:#111827;--accent:#facc15"></span>Mono Black</button>
+        </div></div>
+        <input id="ppt-theme" type="hidden" value="blue-professional">
+        <label><input id="ppt-use-custom" type="checkbox"> Use custom colors</label>
+        <div id="ppt-custom-options" hidden>
+          <label>Primary color <input id="ppt-primary-color" type="color" value="#1d4ed8"></label>
+          <label>Background color <input id="ppt-background-color" type="color" value="#eff6ff"></label>
+          <label>Text color <input id="ppt-text-color" type="color" value="#1f2937"></label>
+          <div id="ppt-custom-preview" class="theme-swatch" style="background:#eff6ff;--accent:#1d4ed8;max-width:220px"></div>
+        </div>
+        <label>Font
+          <select id="ppt-font"><option>Calibri</option><option>Arial</option><option>Georgia</option><option>Verdana</option></select></label>
+        <label>Title size <input id="ppt-title-size" type="range" min="28" max="64" value="48"></label>
+        <label>Accent shape
+          <select id="ppt-accent-shape"><option value="bar">Bar</option><option value="circle">Circle</option><option value="diagonal">Diagonal</option><option value="none">None</option></select></label>
+        <label>Footer text (optional) <input id="ppt-footer-text" type="text" maxlength="80"></label>
+        <label>Slides (first line = heading, next lines = points, blank line = next slide)
+          <textarea id="ppt-slides" rows="10" maxlength="12000" placeholder="Introduction&#10;First point&#10;Second point&#10;&#10;Features&#10;Feature one&#10;Feature two"></textarea></label>
+        <button id="generate-ppt" type="submit">Generate PPT</button>
+      </form>
+      <p id="ppt-status" role="status"></p>
+      <div id="ppt-preview"></div>
+      <p><a id="ppt-download" href="#" download hidden>Download PPT</a></p>
+      <h3>Generated presentations</h3>
+      <ul id="ppt-list"></ul>
+    </section>
+
+    <section id="tab-tools" class="tab-panel" hidden>
+      <h2>Tools</h2>
+      <div class="tool-card"><h2>Interview summary</h2>
+      <button id="interview-summary" type="button">Explain my project</button>
+      </div>
+<div class="tool-card"><h2>Explain error and fix</h2>
+      <textarea id="error-text" aria-label="Paste error"></textarea>
+      <button id="explain-error" type="button">Explain error</button>
+      </div>
+<div class="tool-card"><h2>Project tests</h2>
+      <button id="run-tests" type="button">Run tests</button>
+      <pre id="test-output"></pre>
+      </div>
+<div class="tool-card"><h2>Git save</h2>
+      <button id="git-status" type="button">Git status</button>
+      <input id="git-message" type="text" aria-label="Git save message">
+      <button id="git-save" type="button">Save with Git</button>
+      <pre id="git-output"></pre>
+      </div>
+<div class="tool-card"><h2>Secret safety</h2>
+      <button id="secret-check" type="button">Check secrets</button>
+      <pre id="secret-output"></pre>
+      </div>
+<div class="tool-card"><h2>Smart code search</h2>
+      <form id="code-search-form">
+        <input id="code-search-query" type="text" aria-label="Search code">
+        <button type="submit">Search code</button>
+      </form>
+      <div id="code-search-results"></div>
+</div>
     </section>
 
     <script>
@@ -356,6 +436,80 @@
         }
       });
       loadGeneratedWebsites();
+      const pptForm = document.getElementById("ppt-form");
+      const pptStatus = document.getElementById("ppt-status");
+      const pptPreview = document.getElementById("ppt-preview");
+      const pptDownload = document.getElementById("ppt-download");
+      const pptList = document.getElementById("ppt-list");
+      const pptThemeInput = document.getElementById("ppt-theme");
+      for (const card of document.querySelectorAll(".theme-card")) {
+        card.addEventListener("click", () => {
+          pptThemeInput.value = card.dataset.theme;
+          for (const other of document.querySelectorAll(".theme-card")) other.setAttribute("aria-pressed", String(other === card));
+        });
+      }
+      async function loadGeneratedPpt() {
+        try {
+          const data = await (await fetch("/generated-ppt")).json();
+          pptList.replaceChildren();
+          if (!data.presentations.length) { pptList.innerHTML = "<li>No presentations yet.</li>"; return; }
+          for (const item of data.presentations) {
+            const li = document.createElement("li");
+            const link = document.createElement("a");
+            link.href = item.download_url; link.download = ""; link.textContent = item.slug + ".pptx";
+            li.appendChild(link); pptList.appendChild(li);
+          }
+        } catch (error) { pptList.textContent = "Could not load presentations."; }
+      }
+      pptForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = document.getElementById("generate-ppt");
+        button.disabled = true; pptStatus.textContent = "Generating PPT...";
+        try {
+          const response = await fetch("/generate-ppt", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+            title: document.getElementById("ppt-title").value,
+            subtitle: document.getElementById("ppt-subtitle").value,
+            author: document.getElementById("ppt-author").value,
+            theme: pptThemeInput.value,
+            slides: document.getElementById("ppt-slides").value,
+            use_custom_colors: document.getElementById("ppt-use-custom").checked,
+            primary_color: document.getElementById("ppt-primary-color").value,
+            background_color: document.getElementById("ppt-background-color").value,
+            text_color: document.getElementById("ppt-text-color").value,
+            font: document.getElementById("ppt-font").value,
+            title_size: Number(document.getElementById("ppt-title-size").value),
+            accent_shape: document.getElementById("ppt-accent-shape").value,
+            footer_text: document.getElementById("ppt-footer-text").value
+          })});
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "PPT generation failed.");
+          pptStatus.textContent = `PPT ready: ${data.file} (${data.slide_count} slides, ${data.theme_label})`;
+          pptPreview.replaceChildren();
+          const heading = document.createElement("h3"); heading.textContent = "Slide preview";
+          const list = document.createElement("ol");
+          for (const name of [data.title, ...data.slide_titles, "Thank You"]) {
+            const li = document.createElement("li"); li.textContent = name; list.appendChild(li);
+          }
+          pptPreview.append(heading, list);
+          pptDownload.href = data.download_url; pptDownload.hidden = false;
+          await loadGeneratedPpt();
+        } catch (error) { pptStatus.textContent = error.message; }
+        finally { button.disabled = false; }
+      });
+      loadGeneratedPpt();
+      const pptUseCustom = document.getElementById("ppt-use-custom");
+      const pptCustomOptions = document.getElementById("ppt-custom-options");
+      const pptCustomPreview = document.getElementById("ppt-custom-preview");
+      function updatePptCustomPreview() {
+        pptCustomOptions.hidden = !pptUseCustom.checked;
+        pptCustomPreview.style.background = document.getElementById("ppt-background-color").value;
+        pptCustomPreview.style.setProperty("--accent", document.getElementById("ppt-primary-color").value);
+        pptCustomPreview.style.color = document.getElementById("ppt-text-color").value;
+      }
+      pptUseCustom.addEventListener("change", updatePptCustomPreview);
+      for (const id of ["ppt-primary-color","ppt-background-color","ppt-text-color"]) document.getElementById(id).addEventListener("input", updatePptCustomPreview);
+
+
       const codeSearchForm = document.getElementById("code-search-form");
       const codeSearchQuery = document.getElementById("code-search-query");
       const codeSearchResults = document.getElementById("code-search-results");
@@ -387,6 +541,7 @@
         askAboutCode.checked = true;
         codeFileSelect.hidden = false;
         codeFileSelect.value = "Auto";
+        document.querySelector('[data-tab="chat"]').click();
         messageInput.value = `Explain this error in simple English. Give: 1) Cause, 2) Exact fix code, 3) How to test. Error:\n${errorText}`;
         form.requestSubmit();
       });
@@ -394,6 +549,7 @@
         askAboutCode.checked = true;
         codeFileSelect.hidden = false;
         codeFileSelect.value = "Auto";
+        document.querySelector('[data-tab="chat"]').click();
         messageInput.value = "Explain my AI Code Assistant project for an interview in simple English: purpose, technology, main features, safety, testing, and future improvements.";
         form.requestSubmit();
       });

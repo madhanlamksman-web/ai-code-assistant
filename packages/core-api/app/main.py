@@ -91,6 +91,22 @@ class GitSaveRequest(BaseModel):
     message: str
 
 
+class PptRequest(BaseModel):
+    title: str = Field(max_length=100)
+    subtitle: str = Field(default="", max_length=160)
+    author: str = Field(default="", max_length=60)
+    theme: str = Field(default="blue-professional", max_length=40)
+    slides: str = Field(default="", max_length=12000)
+    use_custom_colors: bool = False
+    primary_color: str = Field(default="#1d4ed8", max_length=7)
+    background_color: str = Field(default="#eff6ff", max_length=7)
+    text_color: str = Field(default="#1f2937", max_length=7)
+    font: str = Field(default="Calibri", max_length=20)
+    title_size: int = Field(default=48, ge=28, le=64)
+    accent_shape: str = Field(default="bar", max_length=20)
+    footer_text: str = Field(default="", max_length=80)
+
+
 class WebsiteRequest(BaseModel):
     business_name: str = Field(max_length=80)
     business_type: str = Field(max_length=30)
@@ -107,6 +123,8 @@ def is_safe_project_file(relative_path: str) -> bool:
         return False
 
     parts = Path(relative_path).parts
+    if parts[:2] in {("workspace", "generated-websites"), ("workspace", "generated-ppt")}:
+        return False
     if parts[:2] == ("workspace", "generated-websites"):
         return False
     if any(part in BLOCKED_NAMES for part in parts):
@@ -681,6 +699,197 @@ def preview_generated_website(filename: str) -> FileResponse:
         },
     )
 
+
+PPT_THEMES = {
+    "blue-professional": ("Blue Professional", "1D4ED8", "EFF6FF", "172554", "1F2937"),
+    "dark-modern": ("Dark Modern", "38BDF8", "0F172A", "F8FAFC", "E2E8F0"),
+    "pink-creative": ("Pink Creative", "DB2777", "FDF2F8", "831843", "374151"),
+    "green-fresh": ("Green Fresh", "16A34A", "F0FDF4", "052E16", "1F2937"),
+    "orange-bold": ("Orange Bold", "EA580C", "FFF7ED", "431407", "1F2937"),
+    "minimal-white": ("Minimal White", "111827", "FFFFFF", "111827", "374151"),
+    "purple-royal": ("Purple Royal", "7C3AED", "F5F3FF", "2E1065", "1F2937"),
+    "teal-ocean": ("Teal Ocean", "0F766E", "F0FDFA", "042F2E", "1F2937"),
+    "red-energy": ("Red Energy", "DC2626", "FEF2F2", "450A0A", "1F2937"),
+    "golden-luxury": ("Golden Luxury", "B45309", "FFFBEB", "451A03", "374151"),
+    "navy-corporate": ("Navy Corporate", "1E3A8A", "E0E7FF", "0B1226", "1F2937"),
+    "mint-soft": ("Mint Soft", "059669", "ECFDF5", "064E3B", "374151"),
+    "sunset-gradient": ("Sunset Gradient", "F97316", "FFF1F2", "7C2D12", "374151"),
+    "sky-light": ("Sky Light", "0284C7", "F0F9FF", "082F49", "1F2937"),
+    "rose-elegant": ("Rose Elegant", "E11D48", "FFF1F2", "4C0519", "374151"),
+    "lime-pop": ("Lime Pop", "65A30D", "F7FEE7", "1A2E05", "1F2937"),
+    "indigo-tech": ("Indigo Tech", "4F46E5", "EEF2FF", "1E1B4B", "1F2937"),
+    "brown-earth": ("Brown Earth", "92400E", "FEF3C7", "451A03", "374151"),
+    "cyan-future": ("Cyan Future", "0891B2", "ECFEFF", "083344", "1F2937"),
+    "mono-black": ("Mono Black", "FACC15", "111827", "FFFFFF", "E5E7EB"),
+}
+
+
+def generated_ppt_dir() -> Path:
+    return (PROJECT_ROOT / "workspace" / "generated-ppt").resolve()
+
+
+def parse_ppt_slides(raw: str, title: str, subtitle: str) -> list[tuple[str, list[str]]]:
+    text = raw.strip()
+    if not text:
+        topic = subtitle.strip() or title.strip()
+        return [
+            ("Introduction", [f"What is {topic}?", "Why this topic matters", "What we will learn today"]),
+            ("Problem", ["Current difficulty", "Who is affected", "Example from real life"]),
+            ("Solution", ["Our simple idea", "How it works", "Why it helps"]),
+            ("Features", ["Main feature one", "Main feature two", "Main feature three"]),
+            ("Conclusion", ["Summary", "Benefits", "Next steps"]),
+        ]
+    blocks = re.split(r"(?m)^\s*---\s*$|\n\s*\n", text)
+    slides = []
+    for block in blocks:
+        lines = [line.strip(" \t-•*") for line in block.strip().splitlines() if line.strip()]
+        if not lines:
+            continue
+        heading, points = lines[0], lines[1:]
+        if len(heading) > 90:
+            raise HTTPException(status_code=400, detail="Slide heading is too long (max 90 characters).")
+        if len(points) > 8:
+            raise HTTPException(status_code=400, detail="Each slide can have maximum 8 points.")
+        if any(len(point) > 180 for point in points):
+            raise HTTPException(status_code=400, detail="Each point is too long (max 180 characters).")
+        slides.append((heading, points or ["Add your points here"]))
+    if not slides:
+        raise HTTPException(status_code=400, detail="Add at least one slide.")
+    if len(slides) > 30:
+        raise HTTPException(status_code=400, detail="Maximum 30 slides allowed.")
+    return slides
+
+
+def build_pptx(request: PptRequest, slides: list[tuple[str, list[str]]], target: Path) -> None:
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Inches, Pt
+
+    _label, accent, background, title_color, body_color = PPT_THEMES[request.theme]
+    if request.use_custom_colors:
+        accent = request.primary_color.lstrip("#").upper()
+        background = request.background_color.lstrip("#").upper()
+        title_color = body_color = request.text_color.lstrip("#").upper()
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    blank = prs.slide_layouts[6]
+
+    def rgb(value): return RGBColor.from_string(value)
+    def add_slide():
+        slide = prs.slides.add_slide(blank)
+        fill = slide.background.fill
+        fill.solid(); fill.fore_color.rgb = rgb(background)
+        if request.accent_shape == "bar":
+            bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), prs.slide_width, Inches(0.18))
+            bar.fill.solid(); bar.fill.fore_color.rgb = rgb(accent); bar.line.fill.background()
+        elif request.accent_shape == "circle":
+            circle = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(12.15), Inches(6.25), Inches(1.7), Inches(1.7))
+            circle.fill.solid(); circle.fill.fore_color.rgb = rgb(accent); circle.line.fill.background()
+        elif request.accent_shape == "diagonal":
+            shape = slide.shapes.add_shape(MSO_SHAPE.RIGHT_TRIANGLE, Inches(11.2), Inches(0), Inches(2.133), Inches(1.6))
+            shape.rotation = 180
+            shape.fill.solid(); shape.fill.fore_color.rgb = rgb(accent); shape.line.fill.background()
+        return slide
+    def textbox(slide, x, y, w, h, text, size, color, bold=False, align=PP_ALIGN.LEFT):
+        box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+        frame = box.text_frame; frame.word_wrap = True
+        para = frame.paragraphs[0]; para.text = text; para.alignment = align
+        para.font.size = Pt(size); para.font.bold = bold
+        para.font.name = request.font; para.font.color.rgb = rgb(color)
+        for run in para.runs:
+            run.font.size = Pt(size); run.font.bold = bold
+            run.font.name = request.font; run.font.color.rgb = rgb(color)
+        return box
+    def footer(slide, number):
+        textbox(slide, 0.6, 7.02, 8, 0.3, request.footer_text.strip() or request.title.strip(), 11, body_color)
+        textbox(slide, 12.35, 7.02, 0.5, 0.3, str(number), 11, body_color, align=PP_ALIGN.RIGHT)
+
+    slide = add_slide()
+    textbox(slide, 0.9, 2.0, 11.5, 1.6, request.title.strip(), request.title_size, title_color, bold=True, align=PP_ALIGN.CENTER)
+    if request.subtitle.strip():
+        textbox(slide, 1.4, 3.75, 10.5, 0.9, request.subtitle.strip(), 26, accent, align=PP_ALIGN.CENTER)
+    if request.author.strip():
+        textbox(slide, 1.4, 5.0, 10.5, 0.6, request.author.strip(), 20, body_color, align=PP_ALIGN.CENTER)
+    footer(slide, 1)
+
+    for index, (heading, points) in enumerate(slides, start=2):
+        slide = add_slide()
+        textbox(slide, 0.8, 0.55, 11.7, 1.0, heading, 38, title_color, bold=True)
+        box = slide.shapes.add_textbox(Inches(1.0), Inches(1.85), Inches(11.2), Inches(4.8))
+        frame = box.text_frame; frame.word_wrap = True
+        for i, point in enumerate(points):
+            para = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
+            para.text = f"•  {point}"; para.space_after = Pt(16)
+            para.font.size = Pt(26 if len(points) <= 5 else 22)
+            para.font.name = request.font; para.font.color.rgb = rgb(body_color)
+            for run in para.runs:
+                run.font.name = request.font; run.font.color.rgb = rgb(body_color)
+                run.font.size = para.font.size
+        footer(slide, index)
+
+    slide = add_slide()
+    textbox(slide, 0.9, 2.7, 11.5, 1.2, "Thank You", 52, title_color, bold=True, align=PP_ALIGN.CENTER)
+    textbox(slide, 1.4, 4.15, 10.5, 0.7, "Questions?", 28, accent, align=PP_ALIGN.CENTER)
+    footer(slide, len(slides) + 2)
+    prs.core_properties.title = request.title.strip()
+    prs.core_properties.author = request.author.strip() or "AI Code Assistant"
+    prs.save(target)
+
+
+@app.post("/generate-ppt")
+def generate_ppt(request: PptRequest, http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    title = request.title.strip()
+    if len(title) < 2 or not re.search(r"[A-Za-z0-9]", title):
+        raise HTTPException(status_code=400, detail="Enter the presentation title.")
+    if request.theme not in PPT_THEMES:
+        raise HTTPException(status_code=400, detail="Choose a correct PPT design theme.")
+    if request.font not in {"Calibri", "Arial", "Georgia", "Verdana"}:
+        raise HTTPException(status_code=400, detail="Choose a correct font.")
+    if request.accent_shape not in {"bar", "circle", "diagonal", "none"}:
+        raise HTTPException(status_code=400, detail="Choose a correct accent shape.")
+    for color in (request.primary_color, request.background_color, request.text_color):
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise HTTPException(status_code=400, detail="Choose correct colors.")
+    slides = parse_ppt_slides(request.slides, title, request.subtitle)
+    folder = generated_ppt_dir(); folder.mkdir(parents=True, exist_ok=True)
+    base_slug = website_slug(title); slug = base_slug; number = 2
+    while (folder / f"{slug}.pptx").exists():
+        slug = f"{base_slug}-{number}"; number += 1
+    target = (folder / f"{slug}.pptx").resolve()
+    if not target.is_relative_to(folder):
+        raise HTTPException(status_code=400, detail="Invalid presentation name.")
+    build_pptx(request, slides, target)
+    return {"title": title, "theme": request.theme, "theme_label": PPT_THEMES[request.theme][0],
+            "slug": slug, "file": f"workspace/generated-ppt/{slug}.pptx",
+            "download_url": f"/generated-ppt/{slug}.pptx",
+            "slide_titles": [heading for heading, _ in slides],
+            "slide_count": len(slides) + 2}
+
+
+@app.get("/generated-ppt")
+def list_generated_ppt() -> dict:
+    folder = generated_ppt_dir()
+    if not folder.is_dir():
+        return {"presentations": []}
+    return {"presentations": [
+        {"slug": path.stem, "download_url": f"/generated-ppt/{path.name}"}
+        for path in sorted(folder.glob("*.pptx"), key=lambda item: item.stem)
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]*\.pptx", path.name)]}
+
+
+@app.get("/generated-ppt/{filename}")
+def download_generated_ppt(filename: str) -> FileResponse:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.pptx", filename):
+        raise HTTPException(status_code=404, detail="Presentation not found.")
+    folder = generated_ppt_dir(); target = (folder / filename).resolve()
+    if not target.is_relative_to(folder) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Presentation not found.")
+    return FileResponse(target, filename=filename,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/project-files")
