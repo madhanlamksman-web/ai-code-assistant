@@ -529,3 +529,9 @@ def test_explain_error_button_exists():
     assert 'id="error-text"' in page
     assert 'id="explain-error"' in page
     assert "Explain this error in simple English" in page
+
+
+def test_interview_summary_button_exists():
+    page = client.get("/").text
+    assert 'id="interview-summary"' in page
+    assert "Explain my AI Code Assistant project for an interview" in page
