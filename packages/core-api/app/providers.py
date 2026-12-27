@@ -23,6 +23,31 @@ class LLMProvider(ABC):
 
 class MockLLMProvider(LLMProvider):
     def generate(self, prompt: str) -> str:
+        if prompt.startswith("PPT_OUTLINE_JSON"):
+            # Deterministic offline outline so tests / no-Ollama use still work.
+            import re
+
+            topic_match = re.search(r"^Topic:\s*(.+)$", prompt, re.MULTILINE)
+            count_match = re.search(r"^Slides:\s*(\d+)$", prompt, re.MULTILINE)
+            topic = topic_match.group(1).strip() if topic_match else "My Topic"
+            count = int(count_match.group(1)) if count_match else 5
+            headings = [
+                "Introduction", "Problem", "Solution", "Features", "How It Works",
+                "Benefits", "Example", "Advantages", "Challenges", "Future Scope",
+                "Summary", "Conclusion", "Questions", "References", "Thank You",
+            ]
+            slides = [
+                {
+                    "title": heading,
+                    "points": [
+                        f"{heading} of {topic}",
+                        "Simple point to explain",
+                        "Example for the audience",
+                    ],
+                }
+                for heading in headings[:count]
+            ]
+            return json.dumps(slides)
         return f"Mock response: {prompt}"
 
     def generate_stream(self, prompt: str):

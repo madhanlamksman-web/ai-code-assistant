@@ -138,7 +138,13 @@
       .tool-card h2 { margin-top:0; }
       .ppt-form { display:grid; gap:10px; }
       .ppt-form label { display:grid; gap:6px; font-weight:700; }
-      .ppt-form input, .ppt-form textarea { padding:10px; font-size:16px; }
+      .ppt-form input, .ppt-form textarea, .ppt-form select { padding:10px; font-size:16px; }
+      .ppt-easy { border:1px solid #bfdbfe; background:#eff6ff; border-radius:14px; padding:16px; display:grid; gap:10px; }
+      .ppt-easy h3 { margin:0; }
+      .ppt-row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
+      .slide-card { border:1px solid #e5e7eb; border-radius:14px; padding:14px; display:grid; gap:8px; background:#fff; }
+      .slide-card-head { display:flex; justify-content:space-between; align-items:center; }
+      .remove-slide { background:#fff; color:#b91c1c; border:1px solid #fecaca; border-radius:999px; }
       .theme-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:8px 0; }
       .theme-card { display:grid; gap:8px; text-align:left; border:2px solid #e5e7eb; border-radius:14px; padding:12px; background:white; font-size:14px; font-weight:700; }
       .theme-card[aria-pressed="true"] { border-color:#1d4ed8; box-shadow:0 0 0 3px #bfdbfe; }
@@ -248,8 +254,23 @@
 
     <section id="tab-ppt" class="tab-panel" hidden>
       <h2>PPT Generator</h2>
-      <p class="hint">Choose one of 20 designs, add your slides, download a PowerPoint file. Leave slides empty for a ready 5-slide outline.</p>
+      <p class="hint">Easy way: type a topic, click Generate Outline with AI, check the slide boxes, choose a design, then Generate PPT.</p>
       <form id="ppt-form" class="ppt-form">
+        <div class="ppt-easy">
+          <h3>Step 1: Topic</h3>
+          <label>Topic <input id="ppt-topic" type="text" maxlength="160" placeholder="Example: Artificial Intelligence"></label>
+          <div class="ppt-row">
+            <label>Number of slides
+              <select id="ppt-slide-count"><option value="5" selected>5 slides</option><option value="8">8 slides</option><option value="10">10 slides</option></select></label>
+            <button id="generate-outline" type="button">Generate Outline with AI</button>
+            <button id="fill-example" type="button">Fill example</button>
+          </div>
+          <p id="ppt-outline-status" role="status"></p>
+          <h3>Step 2: Your slides (edit if you want)</h3>
+          <div id="ppt-slide-boxes"></div>
+          <button id="add-slide" type="button">+ Add Slide</button>
+        </div>
+        <h3>Step 3: Title and design</h3>
         <label>Presentation title <input id="ppt-title" type="text" required maxlength="100"></label>
         <label>Subtitle / topic <input id="ppt-subtitle" type="text" maxlength="160"></label>
         <label>Your name (optional) <input id="ppt-author" type="text" maxlength="60"></label>
@@ -290,8 +311,11 @@
         <label>Accent shape
           <select id="ppt-accent-shape"><option value="bar">Bar</option><option value="circle">Circle</option><option value="diagonal">Diagonal</option><option value="none">None</option></select></label>
         <label>Footer text (optional) <input id="ppt-footer-text" type="text" maxlength="80"></label>
-        <label>Slides (first line = heading, next lines = points, blank line = next slide)
-          <textarea id="ppt-slides" rows="10" maxlength="12000" placeholder="Introduction&#10;First point&#10;Second point&#10;&#10;Features&#10;Feature one&#10;Feature two"></textarea></label>
+        <details>
+          <summary>Advanced: type all slides in one box (old way)</summary>
+          <label>Slides (first line = heading, next lines = points, blank line = next slide)
+            <textarea id="ppt-slides" rows="10" maxlength="12000" placeholder="Introduction&#10;First point&#10;Second point&#10;&#10;Features&#10;Feature one&#10;Feature two"></textarea></label>
+        </details>
         <button id="generate-ppt" type="submit">Generate PPT</button>
       </form>
       <p id="ppt-status" role="status"></p>
@@ -461,6 +485,81 @@
           }
         } catch (error) { pptList.textContent = "Could not load presentations."; }
       }
+      const pptSlideBoxes = document.getElementById("ppt-slide-boxes");
+      function renumberSlides() {
+        pptSlideBoxes.querySelectorAll(".slide-card").forEach((card, index) => {
+          card.querySelector(".slide-number").textContent = `Slide ${index + 1}`;
+        });
+      }
+      function addSlideBox(title = "", points = []) {
+        const card = document.createElement("div"); card.className = "slide-card";
+        const head = document.createElement("div"); head.className = "slide-card-head";
+        const number = document.createElement("strong"); number.className = "slide-number";
+        const remove = document.createElement("button");
+        remove.type = "button"; remove.className = "remove-slide"; remove.textContent = "Remove slide";
+        remove.addEventListener("click", () => { card.remove(); renumberSlides(); });
+        head.append(number, remove);
+        const titleLabel = document.createElement("label"); titleLabel.textContent = "Slide title";
+        const titleInput = document.createElement("input");
+        titleInput.type = "text"; titleInput.className = "slide-title"; titleInput.maxLength = 90; titleInput.value = title;
+        titleLabel.appendChild(titleInput);
+        const pointsLabel = document.createElement("label"); pointsLabel.textContent = "Points (one point per line)";
+        const pointsInput = document.createElement("textarea");
+        pointsInput.className = "slide-points"; pointsInput.rows = 4; pointsInput.value = points.join("\n");
+        pointsLabel.appendChild(pointsInput);
+        card.append(head, titleLabel, pointsLabel);
+        pptSlideBoxes.appendChild(card); renumberSlides();
+        return card;
+      }
+      function setSlideBoxes(slides) {
+        pptSlideBoxes.replaceChildren();
+        for (const slide of slides) addSlideBox(slide.title, slide.points || []);
+        if (!slides.length) addSlideBox();
+      }
+      function collectStructuredSlides() {
+        const slides = [];
+        for (const card of pptSlideBoxes.querySelectorAll(".slide-card")) {
+          const title = card.querySelector(".slide-title").value.trim();
+          const points = card.querySelector(".slide-points").value.split("\n").map((p) => p.trim()).filter(Boolean);
+          if (title || points.length) slides.push({title, points});
+        }
+        return slides;
+      }
+      document.getElementById("add-slide").addEventListener("click", () => addSlideBox());
+      document.getElementById("fill-example").addEventListener("click", () => {
+        document.getElementById("ppt-topic").value = "Artificial Intelligence";
+        document.getElementById("ppt-title").value = "Artificial Intelligence";
+        document.getElementById("ppt-subtitle").value = "Simple introduction for students";
+        setSlideBoxes([
+          {title: "Introduction", points: ["What is AI?", "AI learns from data", "AI helps in daily life"]},
+          {title: "Uses of AI", points: ["Chat assistants", "Photo and voice tools", "Smart recommendations"]},
+          {title: "Conclusion", points: ["AI is useful", "Use AI safely", "Keep learning"]},
+        ]);
+        document.getElementById("ppt-outline-status").textContent = "Example filled. Now choose a design and click Generate PPT.";
+      });
+      document.getElementById("generate-outline").addEventListener("click", async () => {
+        const button = document.getElementById("generate-outline");
+        const status = document.getElementById("ppt-outline-status");
+        const topic = document.getElementById("ppt-topic").value.trim()
+          || document.getElementById("ppt-title").value.trim()
+          || document.getElementById("ppt-subtitle").value.trim();
+        if (!topic) { status.textContent = "Type a topic first. Example: Artificial Intelligence"; return; }
+        button.disabled = true; status.textContent = "AI is writing your outline... please wait.";
+        try {
+          const response = await fetch("/ppt/outline", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+            topic, slide_count: Number(document.getElementById("ppt-slide-count").value), language: "English simple"
+          })});
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Outline failed.");
+          setSlideBoxes(data.slides);
+          if (!document.getElementById("ppt-title").value.trim()) document.getElementById("ppt-title").value = topic;
+          status.textContent = data.source === "ai"
+            ? `Outline ready: ${data.slide_count} slides. Check and edit, then Generate PPT.`
+            : `Ready outline created: ${data.slide_count} slides. Check and edit, then Generate PPT.`;
+        } catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; }
+      });
+      addSlideBox();
       pptForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const button = document.getElementById("generate-ppt");
@@ -472,6 +571,7 @@
             author: document.getElementById("ppt-author").value,
             theme: pptThemeInput.value,
             slides: document.getElementById("ppt-slides").value,
+            structured_slides: collectStructuredSlides(),
             use_custom_colors: document.getElementById("ppt-use-custom").checked,
             primary_color: document.getElementById("ppt-primary-color").value,
             background_color: document.getElementById("ppt-background-color").value,

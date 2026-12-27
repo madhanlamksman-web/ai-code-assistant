@@ -1,7 +1,7 @@
 # AI Code Assistant — Interview Summary
 
 ## One-minute explanation
-I built a local, free AI code assistant using FastAPI and Ollama. It runs on my laptop, so my code stays private and I do not need a paid API key. It has chat with memory, smart code search with file and line numbers, safe file editing with diff approval and undo, agent mode that creates files only inside a workspace folder, a terminal version, a VS Code extension, and a React page. I added run-tests, secret safety, Git status/save, model choice, chat history, and explain-error features, a Client Website Generator that creates mobile demo websites for clinics, shops, salons and other small businesses, and a PPT Generator with 20 design themes and custom colors that creates downloadable PowerPoint files. The project has automated tests and is available on GitHub.
+I built a local, free AI code assistant using FastAPI and Ollama. It runs on my laptop, so my code stays private and I do not need a paid API key. It has chat with memory, smart code search with file and line numbers, safe file editing with diff approval and undo, agent mode that creates files only inside a workspace folder, a terminal version, a VS Code extension, and a React page. I added run-tests, secret safety, Git status/save, model choice, chat history, and explain-error features, a Client Website Generator that creates mobile demo websites for clinics, shops, salons and other small businesses, and a PPT Generator with 20 design themes, custom colors and an easy AI outline (type a topic, AI fills simple slide boxes) that creates downloadable PowerPoint files. The project has automated tests and is available on GitHub.
 
 ## Technology
 - Python and FastAPI for the backend API
@@ -24,6 +24,7 @@ I built a local, free AI code assistant using FastAPI and Ollama. It runs on my 
 9. Terminal CLI and VS Code extension
 10. Client Website Generator with call/WhatsApp buttons, services, address, timings and sandboxed preview
 11. PPT Generator: 20 themes, custom colors, fonts, accent shapes, downloadable .pptx
+12. Easy PPT Input: topic + AI outline into editable slide boxes, template fallback if AI fails
 
 ## Safety
 - The app does not read `.env`, `.git`, or `.venv`
@@ -34,7 +35,7 @@ I built a local, free AI code assistant using FastAPI and Ollama. It runs on my 
 
 ## Testing
 - Automated tests cover chat, file safety, smart search, preview, CLI, model choice, run tests, secret check, Git save, and explain-error UI, and client website generation.
-- Current result: 45 tests passed in v14, including website and PPT generation, 20-theme validation, custom color/font generation, invalid hex rejection, HTML escaping, and path-traversal blocking.
+- Current result: 51 tests passed in v15, including website and PPT generation, AI outline structure/fallback, structured slide boxes, 20-theme validation, custom color/font generation, invalid hex rejection, HTML escaping, and path-traversal blocking.
 
 ## Future improvements
 - Better semantic search with embeddings

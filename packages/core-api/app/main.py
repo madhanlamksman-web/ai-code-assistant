@@ -91,12 +91,25 @@ class GitSaveRequest(BaseModel):
     message: str
 
 
+class PptSlideInput(BaseModel):
+    title: str = Field(default="", max_length=200)
+    points: list[str] = Field(default_factory=list, max_length=20)
+
+
+class PptOutlineRequest(BaseModel):
+    topic: str = Field(max_length=160)
+    slide_count: int = 5
+    language: str = Field(default="English simple", max_length=40)
+    model: str | None = None
+
+
 class PptRequest(BaseModel):
     title: str = Field(max_length=100)
     subtitle: str = Field(default="", max_length=160)
     author: str = Field(default="", max_length=60)
     theme: str = Field(default="blue-professional", max_length=40)
     slides: str = Field(default="", max_length=12000)
+    structured_slides: list[PptSlideInput] | None = Field(default=None, max_length=40)
     use_custom_colors: bool = False
     primary_color: str = Field(default="#1d4ed8", max_length=7)
     background_color: str = Field(default="#eff6ff", max_length=7)
@@ -760,6 +773,167 @@ def parse_ppt_slides(raw: str, title: str, subtitle: str) -> list[tuple[str, lis
     return slides
 
 
+def validate_structured_slides(
+    structured: list[PptSlideInput] | None,
+) -> list[tuple[str, list[str]]] | None:
+    """Validate easy slide boxes. Empty boxes are ignored."""
+    if not structured:
+        return None
+    slides: list[tuple[str, list[str]]] = []
+    for item in structured:
+        heading = item.title.strip()
+        points = [point.strip(" \t-•*") for point in item.points if point.strip()]
+        if not heading and not points:
+            continue
+        if not heading:
+            raise HTTPException(status_code=400, detail="Each slide needs a title.")
+        if len(heading) > 90:
+            raise HTTPException(status_code=400, detail="Slide heading is too long (max 90 characters).")
+        if len(points) > 8:
+            raise HTTPException(status_code=400, detail="Each slide can have maximum 8 points.")
+        if any(len(point) > 180 for point in points):
+            raise HTTPException(status_code=400, detail="Each point is too long (max 180 characters).")
+        slides.append((heading, points or ["Add your points here"]))
+    if not slides:
+        return None
+    if len(slides) > 30:
+        raise HTTPException(status_code=400, detail="Maximum 30 slides allowed.")
+    return slides
+
+
+def template_ppt_outline(topic: str, slide_count: int) -> list[dict]:
+    """Deterministic beginner-friendly outline used offline / as fallback."""
+    plan = [
+        ("Introduction", [f"What is {topic}?", "Why this topic matters", "What we will learn today"]),
+        ("Problem", ["Current difficulty", "Who is affected", "Example from real life"]),
+        ("Solution", ["Our simple idea", "How it works", "Why it helps"]),
+        ("Features", ["Main feature one", "Main feature two", "Main feature three"]),
+        ("How It Works", ["Step one", "Step two", "Step three"]),
+        ("Benefits", ["Saves time", "Easy to use", "Useful for everyone"]),
+        ("Example", ["A real-life example", "What happens step by step", "Result we get"]),
+        ("Advantages", ["Simple and clear", "Low cost", "Fast to start"]),
+        ("Challenges", ["Common difficulty", "How we handle it", "What to improve next"]),
+        ("Future Scope", ["New features we can add", "More users we can help", "Long-term goal"]),
+        ("Summary", [f"{topic} in short", "Main points to remember", "Why it is useful"]),
+        ("Conclusion", ["Final message", "Benefits in one line", "Next steps"]),
+        ("Questions", ["Thank you for listening", "Your questions are welcome", "Contact for more details"]),
+        ("References", ["Books and websites used", "Tools used", "Thank you"]),
+        ("Thank You", ["Thank you", "Questions?", "Have a nice day"]),
+    ]
+    # Always end with Conclusion when the user asks for a short deck.
+    if slide_count <= 5:
+        chosen = [plan[0], plan[1], plan[2], plan[3], plan[11]][:slide_count]
+        if slide_count >= 3 and chosen[-1][0] != "Conclusion":
+            chosen[-1] = plan[11]
+    else:
+        chosen = plan[:slide_count]
+    return [{"title": title, "points": list(points)} for title, points in chosen]
+
+
+def _clean_outline_slides(raw_slides: object, slide_count: int) -> list[dict] | None:
+    if not isinstance(raw_slides, list):
+        return None
+    slides: list[dict] = []
+    for item in raw_slides:
+        if not isinstance(item, dict):
+            continue
+        heading = str(item.get("title") or item.get("heading") or "").strip()
+        raw_points = item.get("points") or item.get("bullets") or item.get("content") or []
+        if isinstance(raw_points, str):
+            raw_points = raw_points.splitlines()
+        if not isinstance(raw_points, list):
+            continue
+        points = [str(point).strip(" \t-•*0123456789.)") for point in raw_points if str(point).strip()]
+        points = [point[:180] for point in points if point][:8]
+        if heading and points:
+            slides.append({"title": heading[:90], "points": points})
+    if len(slides) < min(3, slide_count):
+        return None
+    return slides[:slide_count]
+
+
+def parse_ai_ppt_outline(text: str, topic: str, slide_count: int) -> list[dict] | None:
+    """Parse AI JSON (or simple lines) into slides. None means use template."""
+    cleaned = re.sub(r"```(?:json)?", "", text or "", flags=re.IGNORECASE).strip()
+    # Try JSON object/array anywhere in the reply.
+    for start_char, end_char in (("[", "]"), ("{", "}")):
+        start, end = cleaned.find(start_char), cleaned.rfind(end_char)
+        if start >= 0 and end > start:
+            try:
+                data = json.loads(cleaned[start:end + 1])
+            except (ValueError, TypeError):
+                continue
+            if isinstance(data, dict):
+                data = data.get("slides") or data.get("outline") or []
+            slides = _clean_outline_slides(data, slide_count)
+            if slides:
+                return _pad_outline(slides, topic, slide_count)
+    # Fallback: markdown headings / "Title:" lines with bullet points.
+    slides: list[dict] = []
+    current: dict | None = None
+    for raw_line in cleaned.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        heading_match = re.match(r"^(?:#{1,3}\s*|slide\s*\d+\s*[:.-]\s*)(.+)$", line, re.IGNORECASE)
+        bullet_match = re.match(r"^[-•*]\s+(.+)$", line)
+        if heading_match:
+            current = {"title": heading_match.group(1).strip(" :")[:90], "points": []}
+            slides.append(current)
+        elif bullet_match and current is not None:
+            current["points"].append(bullet_match.group(1).strip()[:180])
+    slides = [slide for slide in slides if slide["title"] and slide["points"]]
+    if len(slides) >= min(3, slide_count):
+        return _pad_outline(slides[:slide_count], topic, slide_count)
+    return None
+
+
+def _pad_outline(slides: list[dict], topic: str, slide_count: int) -> list[dict]:
+    if len(slides) >= slide_count:
+        return slides[:slide_count]
+    used = {slide["title"].lower() for slide in slides}
+    for extra in template_ppt_outline(topic, 15):
+        if len(slides) >= slide_count:
+            break
+        if extra["title"].lower() not in used:
+            slides.append(extra)
+            used.add(extra["title"].lower())
+    return slides[:slide_count]
+
+
+@app.post("/ppt/outline")
+def ppt_outline(request: PptOutlineRequest, http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    topic = request.topic.strip()
+    if len(topic) < 2 or not re.search(r"[A-Za-z0-9]", topic):
+        raise HTTPException(status_code=400, detail="Enter the presentation topic.")
+    if not 3 <= request.slide_count <= 15:
+        raise HTTPException(status_code=400, detail="Choose 3 to 15 slides.")
+    language = request.language.strip() or "English simple"
+    prompt = (
+        "PPT_OUTLINE_JSON\n"
+        f"Topic: {topic}\n"
+        f"Slides: {request.slide_count}\n"
+        f"Language: {language}\n"
+        f"Create exactly {request.slide_count} presentation slides about the topic. "
+        "Use simple words for a beginner student. Each slide needs a short title "
+        "and 3 short bullet points. Reply with JSON only, no explanation, in this "
+        'format: [{"title": "Introduction", "points": ["Point one", "Point two", "Point three"]}]'
+    )
+    provider = get_provider(request.model)
+    source = "ai"
+    slides = None
+    try:
+        slides = parse_ai_ppt_outline(provider.generate(prompt), topic, request.slide_count)
+    except Exception:
+        slides = None
+    if not slides:
+        slides = template_ppt_outline(topic, request.slide_count)
+        source = "template"
+    return {"topic": topic, "slide_count": len(slides), "source": source,
+            "provider": provider.__class__.__name__, "slides": slides}
+
+
 def build_pptx(request: PptRequest, slides: list[tuple[str, list[str]]], target: Path) -> None:
     from pptx import Presentation
     from pptx.dml.color import RGBColor
@@ -853,7 +1027,8 @@ def generate_ppt(request: PptRequest, http_request: Request) -> dict:
     for color in (request.primary_color, request.background_color, request.text_color):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             raise HTTPException(status_code=400, detail="Choose correct colors.")
-    slides = parse_ppt_slides(request.slides, title, request.subtitle)
+    slides = validate_structured_slides(request.structured_slides) or parse_ppt_slides(
+        request.slides, title, request.subtitle)
     folder = generated_ppt_dir(); folder.mkdir(parents=True, exist_ok=True)
     base_slug = website_slug(title); slug = base_slug; number = 2
     while (folder / f"{slug}.pptx").exists():

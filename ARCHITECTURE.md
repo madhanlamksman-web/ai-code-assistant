@@ -1,6 +1,6 @@
 # Architecture
 
-- `packages/core-api/app/main.py`: FastAPI API, chat streaming, project-file search, safe file editing, agent workspace creation, sandboxed HTML preview, the v13 Client Website Generator, and the v14 PPT Generator (python-pptx, 20 themes, custom colors/fonts/shapes).
+- `packages/core-api/app/main.py`: FastAPI API, chat streaming, project-file search, safe file editing, agent workspace creation, sandboxed HTML preview, the v13 Client Website Generator, the v14 PPT Generator (python-pptx, 20 themes, custom colors/fonts/shapes), and v15 Easy PPT Input (`POST /ppt/outline` AI outline with JSON/line parsing and template fallback, structured slide boxes).
 - `packages/core-api/app/providers.py`: mock and Ollama providers. No cloud API key is required.
 - `packages/core-api/app/cli.py`: terminal chat with `/new`, `/file`, and `/quit`.
 - `packages/core-api/static/index.html`: built-in Chat / Agent / Edit File / Website / PPT / Tools page.

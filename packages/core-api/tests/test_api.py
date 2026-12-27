@@ -744,3 +744,86 @@ def test_generate_ppt_rejects_invalid_custom(monkeypatch, tmp_path):
     assert client.post("/generate-ppt", json=ppt_payload(background_color="#12345")).status_code == 400
     assert client.post("/generate-ppt", json=ppt_payload(font="Comic Sans")).status_code == 400
     assert client.post("/generate-ppt", json=ppt_payload(accent_shape="star")).status_code == 400
+
+
+def test_ppt_outline_mock_success_structure_and_count():
+    for count in (5, 8, 10):
+        response = client.post("/ppt/outline", json={"topic": "Artificial Intelligence", "slide_count": count})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["slide_count"] == count
+        assert len(data["slides"]) == count
+        assert data["source"] in {"ai", "template"}
+        for slide in data["slides"]:
+            assert slide["title"]
+            assert 1 <= len(slide["points"]) <= 8
+
+
+def test_ppt_outline_rejects_invalid_topic_and_count():
+    assert client.post("/ppt/outline", json={"topic": "!", "slide_count": 5}).status_code == 400
+    assert client.post("/ppt/outline", json={"topic": "", "slide_count": 5}).status_code == 400
+    assert client.post("/ppt/outline", json={"topic": "AI", "slide_count": 2}).status_code == 400
+    assert client.post("/ppt/outline", json={"topic": "AI", "slide_count": 16}).status_code == 400
+
+
+def test_ppt_outline_fallback_when_ai_returns_garbage(monkeypatch):
+    class GarbageProvider:
+        def generate(self, prompt):
+            return "Sorry, I cannot do that today!!!"
+
+    monkeypatch.setattr(main_module, "get_provider", lambda model=None: GarbageProvider())
+    response = client.post("/ppt/outline", json={"topic": "Water Saving", "slide_count": 5})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["source"] == "template"
+    assert len(data["slides"]) == 5
+    assert data["slides"][0]["title"] == "Introduction"
+
+
+def test_parse_ai_ppt_outline_json_fences_and_lines():
+    fenced = '```json\n[{"title":"Intro","points":["One","Two"]},' \
+             '{"title":"Uses","points":["A"]},' \
+             '{"title":"End","points":["Bye"]}]\n```'
+    slides = main_module.parse_ai_ppt_outline(fenced, "AI", 3)
+    assert [slide["title"] for slide in slides] == ["Intro", "Uses", "End"]
+    lines = "## Intro\n- One\n- Two\n## Uses\n- A\n## End\n- Bye"
+    slides = main_module.parse_ai_ppt_outline(lines, "AI", 3)
+    assert [slide["title"] for slide in slides] == ["Intro", "Uses", "End"]
+    assert main_module.parse_ai_ppt_outline("total garbage", "AI", 5) is None
+
+
+def test_generate_ppt_structured_slides(monkeypatch, tmp_path):
+    from pptx import Presentation
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    response = client.post("/generate-ppt", json=ppt_payload(
+        slides="Old heading\nOld point",
+        structured_slides=[
+            {"title": "Introduction", "points": ["What is AI?", "Why it matters"]},
+            {"title": "", "points": []},
+            {"title": "Conclusion", "points": ["Summary"]},
+        ]))
+    assert response.status_code == 200
+    data = response.json()
+    assert data["slide_titles"] == ["Introduction", "Conclusion"]
+    assert data["slide_count"] == 4
+    generated = tmp_path / "workspace" / "generated-ppt" / "studyflow-project.pptx"
+    assert len(Presentation(generated).slides) == 4
+    # Invalid structured slides are rejected and write nothing new.
+    bad = client.post("/generate-ppt", json=ppt_payload(
+        structured_slides=[{"title": "H", "points": ["p"] * 9}]))
+    assert bad.status_code == 400
+
+
+def test_easy_ppt_ui_exists():
+    page = client.get("/").text
+    for element_id in ["ppt-topic", "ppt-slide-count", "generate-outline",
+                       "fill-example", "ppt-slide-boxes", "add-slide",
+                       "ppt-outline-status", "ppt-slides"]:
+        assert f'id="{element_id}"' in page
+    assert "Generate Outline with AI" in page
+    assert "Add Slide" in page
+    assert "Fill example" in page
+    assert 'fetch("/ppt/outline"' in page
+    assert "collectStructuredSlides" in page
+    assert "structured_slides" in page
+    assert "Advanced" in page

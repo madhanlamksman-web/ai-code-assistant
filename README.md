@@ -1,4 +1,4 @@
-# AI Code Assistant — v14 PPT Generator
+# AI Code Assistant — v15 Easy PPT Input
 
 This project is a small FastAPI backend with a chat web page. It has a health check, a chat endpoint, a provider that works without an API key, an Ollama provider, and a simple browser interface.
 
@@ -116,17 +116,23 @@ Check the business name, phone and address before sending a demo to a
 customer. If the input details are wrong, the demo will show wrong details.
 Generated demos are not committed to Git because `workspace/` is ignored.
 
-## PPT Generator (v14)
+## PPT Generator (v14, easy input v15)
 
-Open the **PPT** tab. Enter a title, subtitle/topic and optional author.
+Open the **PPT** tab. Easy way: type a **topic**, choose 5, 8 or 10 slides,
+and click **Generate Outline with AI**. Ollama writes the slide headings and
+points into simple slide boxes (title box + points box, one point per line).
+Edit the boxes, use **+ Add Slide** / **Remove slide**, or click
+**Fill example**. If AI is offline or replies badly, a ready template outline
+is used instead, so it never gets stuck. Then enter a title, subtitle and
+optional author.
 Choose one of **20 design themes** from the color preview grid, or tick
 **Use custom colors** and pick primary, background and text colors. You can
 also choose the font (Calibri, Arial, Georgia, Verdana), title size, accent
 shape (bar, circle, diagonal or none), and footer text.
 
-Slides format: first line is the heading, next lines are bullet points, and a
-blank line starts the next slide. Leave slides empty to get a ready 5-slide
-outline (Introduction, Problem, Solution, Features, Conclusion). Click
+The old all-in-one slides box is still available under **Advanced** (first
+line is the heading, next lines are bullet points, blank line starts the next
+slide), and leaving slides empty still gives a ready 5-slide outline. Click
 **Generate PPT** to download a real 16:9 `.pptx` file with a title slide,
 content slides and a thank-you slide. Files are saved in
 `workspace/generated-ppt/` and are not committed to Git.
