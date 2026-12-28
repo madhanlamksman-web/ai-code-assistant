@@ -18,9 +18,19 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.providers import get_provider
+from app.providers import ALLOWED_MODELS, FAST_MODEL, KEEP_ALIVE, get_provider, speed_options
 
 app = FastAPI(title="AI Code Assistant")
+
+
+@app.on_event("startup")
+def warm_up_model() -> None:
+    if os.getenv("LLM_PROVIDER", "mock").lower() == "ollama":
+        import threading
+
+        provider = get_provider()
+        threading.Thread(target=getattr(provider, "warm_up", lambda: None),
+                         daemon=True).start()
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 FILE_LIMIT = 20_000
@@ -38,11 +48,10 @@ TEXT_SUFFIXES = {
     ".csv", ".xml", ".sh", ".sql",
 }
 ANSWER_STYLE = (
-    "You are a patient coding assistant for a beginner. Use simple English. "
-    "For a coding request, answer in this order: 1) Short plan, "
-    "2) Full code in a code block, 3) How to run, 4) Two useful suggestions. "
-    "If the request is unclear, ask one short question before giving code. "
-    "Do not invent files, commands, or results."
+    "Patient coding assistant for a beginner. Simple English. "
+    "Coding answer order: 1) Short plan 2) Full code block 3) How to run "
+    "4) Two useful suggestions. Unclear request: ask one short question first. "
+    "Never invent files, commands, or results."
 )
 pending_changes: dict[str, dict] = {}
 undo_changes: dict[str, dict[str, str]] = {}
@@ -81,6 +90,7 @@ class UndoRequest(BaseModel):
 
 class AgentRequest(BaseModel):
     task: str
+    model: str | None = None
 
 
 class AgentStopRequest(BaseModel):
@@ -455,10 +465,12 @@ def reject_cross_site_write(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Write request rejected.")
 
 
-def call_agent_ollama(task_prompt: str) -> str:
+def call_agent_ollama(task_prompt: str, model: str | None = None) -> str:
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
     payload = json.dumps({
-        "model": "qwen2.5-coder:7b",
+        "model": model if model in ALLOWED_MODELS else FAST_MODEL,
+        "keep_alive": KEEP_ALIVE,
+        "options": speed_options(len(task_prompt), num_predict=2048),
         "messages": [
             {
                 "role": "system",
@@ -1482,7 +1494,7 @@ def agent_run(request: AgentRequest) -> StreamingResponse:
                 )
             yield f"data: {json.dumps({'step':f'Generation check {attempt} of 3','agent_id':agent_id})}\n\n"
             try:
-                answer = call_agent_ollama(prompt)
+                answer = call_agent_ollama(prompt, model=request.model)
             except RuntimeError as exc:
                 yield f"data: {json.dumps({'step':'Stopped','error':str(exc),'agent_id':agent_id})}\n\n"
                 return
@@ -1723,7 +1735,7 @@ def chat_stream(request: ChatRequest) -> StreamingResponse:
     provider = get_provider(request.model)
     recent_messages = request.history[-5:]
     messages = [{"role": "system", "content": ANSWER_STYLE}] + [
-        {"role": message.role, "content": message.content}
+        {"role": message.role, "content": message.content[-2000:]}
         for message in recent_messages
         if message.role in {"user", "assistant"}
     ]
@@ -1773,7 +1785,10 @@ def chat_stream(request: ChatRequest) -> StreamingResponse:
                 yield f"data: {json.dumps({'notice': file_notice})}\n\n"
             for chunk in provider.generate_chat_stream(messages):
                 yield f"data: {json.dumps({'text': chunk})}\n\n"
-            yield f"data: {json.dumps({'done': True})}\n\n"
+            done_event = {"done": True}
+            if getattr(provider, "last_tokens_per_second", None):
+                done_event["tokens_per_second"] = provider.last_tokens_per_second
+            yield f"data: {json.dumps(done_event)}\n\n"
         except RuntimeError as exc:
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
 

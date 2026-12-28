@@ -113,7 +113,7 @@ def test_agent_creates_files_only_in_new_workspace(monkeypatch, tmp_path):
     monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
     calls = []
 
-    def fake_agent(prompt):
+    def fake_agent(prompt, model=None):
         calls.append(prompt)
         return (
             '{"files":[{"path":"src/hello.py","content":"def hello():\\n'
@@ -153,7 +153,7 @@ def test_agent_retries_invalid_plan_three_times(monkeypatch, tmp_path):
     monkeypatch.setattr(
         main_module,
         "call_agent_ollama",
-        lambda prompt: next(answers),
+        lambda prompt, model=None: next(answers),
     )
 
     response = client.post(
@@ -167,7 +167,7 @@ def test_agent_retries_invalid_plan_three_times(monkeypatch, tmp_path):
     assert not (tmp_path / ".env").exists()
 
 
-def test_agent_uses_qwen_7b_only(monkeypatch):
+def test_agent_uses_fast_model_by_default(monkeypatch):
     captured = {}
     response_data = json.dumps({
         "message": {"role": "assistant", "content": '{"files":[]}'},
@@ -188,8 +188,14 @@ def test_agent_uses_qwen_7b_only(monkeypatch):
     main_module.call_agent_ollama("Create one file")
 
     body = json.loads(captured["request"].data.decode("utf-8"))
-    assert body["model"] == "qwen2.5-coder:7b"
+    assert body["model"] == "qwen2.5-coder:1.5b"  # fast default in v17
     assert body["stream"] is False
+    assert body["keep_alive"] == "30m"
+    assert body["options"]["num_ctx"] <= 4096
+    # Smart model still available when chosen.
+    main_module.call_agent_ollama("Create one file", "qwen2.5-coder:7b")
+    body = json.loads(captured["request"].data.decode("utf-8"))
+    assert body["model"] == "qwen2.5-coder:7b"
 
 
 def test_project_files_excludes_private_and_external_paths():

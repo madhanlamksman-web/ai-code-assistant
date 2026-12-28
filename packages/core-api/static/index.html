@@ -177,7 +177,7 @@
         </div>
         <label>Model
           <select id="model-choice">
-            <option value="qwen2.5-coder:1.5b">Fast</option>
+            <option value="qwen2.5-coder:1.5b">Fast (recommended)</option>
             <option value="qwen2.5-coder:7b">Smart</option>
           </select>
         </label>
@@ -929,7 +929,7 @@
           const response = await fetch("/agent/run", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ task })
+            body: JSON.stringify({ task, model: modelChoice.value })
           });
           if (!response.ok) throw new Error("Agent could not start.");
           const reader = response.body.getReader();
@@ -1052,6 +1052,9 @@
                 throw new Error(data.error);
               }
               if (data.done) {
+                if (data.tokens_per_second) {
+                  addMessage("assistant", `Speed: ${data.tokens_per_second} tokens/sec`, false);
+                }
                 continue;
               }
               if (typeof data.text === "string") {

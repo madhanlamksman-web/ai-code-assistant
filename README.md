@@ -1,4 +1,4 @@
-# AI Code Assistant — v16 Resume Builder
+# AI Code Assistant — v17 Fast Generator
 
 This project is a small FastAPI backend with a chat web page. It has a health check, a chat endpoint, a provider that works without an API key, an Ollama provider, and a simple browser interface.
 
@@ -151,3 +151,23 @@ The PDF is made by built-in code, so no extra library install is needed.
 Files are saved in `workspace/generated-resume/` and are not committed to Git.
 Interview summary, explain error, project tests, Git save, secret safety and
 smart code search live inside the **Tools** tab.
+
+
+## Fast Generator (v17)
+
+Code generation is faster, with no feature removed:
+
+- Agent mode now uses the Fast model (`qwen2.5-coder:1.5b`) by default.
+  Choose **Smart** in the model dropdown only when you want the bigger
+  `qwen2.5-coder:7b` model.
+- Context window is sized to the prompt (2048-16384) instead of a fixed
+  32768, so Ollama reserves far less memory per request.
+- `keep_alive` keeps the model loaded for 30 minutes, and the server warms
+  the model up in the background at startup, so answers do not wait for a
+  model reload.
+- Asking the same question again returns the cached answer instantly.
+- Chat shows the real speed (tokens/sec) after each answer.
+- Shorter system prompt and capped chat history reduce prompt processing.
+
+Optional settings: `OLLAMA_KEEP_ALIVE` (e.g. `5m`), `OLLAMA_NUM_CTX`
+(force a context size). Real speed still depends on your laptop hardware.
