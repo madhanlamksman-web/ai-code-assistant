@@ -1,4 +1,4 @@
-# AI Code Assistant — v15 Easy PPT Input
+# AI Code Assistant — v16 Resume Builder
 
 This project is a small FastAPI backend with a chat web page. It has a health check, a chat endpoint, a provider that works without an API key, an Ollama provider, and a simple browser interface.
 
@@ -137,6 +137,17 @@ slide), and leaving slides empty still gives a ready 5-slide outline. Click
 content slides and a thank-you slide. Files are saved in
 `workspace/generated-ppt/` and are not committed to Git.
 
-The page tabs are now **Chat | Agent | Edit File | Website | PPT | Tools**.
+The page tabs are now **Chat | Agent | Edit File | Website | PPT | Resume | Tools**.
+
+## Resume Builder (v16)
+
+Open the **Resume** tab. Type your true details: name, role, email, phone
+(optional), city, summary, skills, projects, education, internship/experience
+and links. **Help me write summary** writes an honest summary from only what
+you typed (Ollama if available, ready template otherwise — it never invents
+skills). Choose one of 4 designs (Blue Clean, Green Fresh, Dark Simple,
+Purple Soft), see the live preview, then click **Generate Resume PDF**.
+The PDF is made by built-in code, so no extra library install is needed.
+Files are saved in `workspace/generated-resume/` and are not committed to Git.
 Interview summary, explain error, project tests, Git save, secret safety and
 smart code search live inside the **Tools** tab.

@@ -827,3 +827,74 @@ def test_easy_ppt_ui_exists():
     assert "collectStructuredSlides" in page
     assert "structured_slides" in page
     assert "Advanced" in page
+
+
+def resume_payload(**overrides):
+    payload = {
+        "name": "Madhan P", "role": "Java Developer (Fresher)",
+        "email": "madhan@example.com", "phone": "", "city": "Kanchipuram",
+        "summary": "Student developer learning Java and web development.",
+        "skills": "Java, Python, HTML, CSS",
+        "projects": "StudyFlow - student task manager\nAI Code Assistant",
+        "education": "B.E. Computer Science (2024-2028)",
+        "experience": "Agentic AI internship, December 2026",
+        "links": "github.com/example", "theme": "blue-clean",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_generate_resume_pdf_and_download(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    response = client.post("/generate-resume", json=resume_payload())
+    assert response.status_code == 200
+    data = response.json()
+    assert data["download_url"] == "/generated-resume/madhan-p-resume.pdf"
+    pdf = tmp_path / "workspace" / "generated-resume" / "madhan-p-resume.pdf"
+    content = pdf.read_bytes()
+    assert content.startswith(b"%PDF-1.4")
+    assert b"Madhan P" in content and b"SKILLS" in content
+    download = client.get(data["download_url"])
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "application/pdf"
+    assert client.get("/generated-resume").json()["resumes"][0]["slug"] == "madhan-p-resume"
+    # Second generate does not overwrite the first.
+    again = client.post("/generate-resume", json=resume_payload(theme="dark-simple"))
+    assert again.json()["slug"] == "madhan-p-resume-2"
+
+
+def test_resume_validation_and_escaping(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    assert client.post("/generate-resume", json=resume_payload(name="1")).status_code == 400
+    assert client.post("/generate-resume", json=resume_payload(email="bad")).status_code == 400
+    assert client.post("/generate-resume", json=resume_payload(phone="abc")).status_code == 400
+    assert client.post("/generate-resume", json=resume_payload(theme="nope")).status_code == 400
+    preview = client.post("/resume/preview", json=resume_payload(
+        name="<script>alert(1)</script> Madhan"))
+    assert preview.status_code == 200
+    assert "<script>alert(1)</script>" not in preview.json()["html"]
+    assert "&lt;script&gt;" in preview.json()["html"]
+    assert client.get("/generated-resume/..%2Fsecret.pdf").status_code == 404
+
+
+def test_resume_summary_honest_fallback():
+    response = client.post("/resume/summary", json={
+        "role": "Java Developer (Fresher)", "skills": "Java, Python",
+        "projects": "StudyFlow", "education": "B.E. CSE"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["source"] == "template"
+    assert "Java" in data["summary"]
+    assert "Spring Boot" not in data["summary"]
+    assert client.post("/resume/summary", json={}).status_code == 400
+
+
+def test_resume_tab_ui_exists():
+    page = client.get("/").text
+    for element_id in ["tab-resume", "resume-form", "resume-name", "resume-theme",
+                       "resume-preview", "resume-download", "resume-summary-help"]:
+        assert f'id="{element_id}"' in page
+    assert 'data-tab="resume"' in page
+    assert 'fetch("/generate-resume"' in page
+    assert 'fetch("/resume/preview"' in page
+    assert "Blue Clean" in page and "Dark Simple" in page

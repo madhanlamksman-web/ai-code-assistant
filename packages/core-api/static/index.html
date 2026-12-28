@@ -162,6 +162,7 @@
       <button class="tab-button" type="button" data-tab="edit" aria-selected="false">Edit file</button>
       <button class="tab-button" type="button" data-tab="website" aria-selected="false">Website</button>
       <button class="tab-button" type="button" data-tab="ppt" aria-selected="false">PPT</button>
+      <button class="tab-button" type="button" data-tab="resume" aria-selected="false">Resume</button>
       <button class="tab-button" type="button" data-tab="tools" aria-selected="false">Tools</button>
     </nav>
 
@@ -323,6 +324,39 @@
       <p><a id="ppt-download" href="#" download hidden>Download PPT</a></p>
       <h3>Generated presentations</h3>
       <ul id="ppt-list"></ul>
+    </section>
+
+    <section id="tab-resume" class="tab-panel" hidden>
+      <h2>Resume Builder</h2>
+      <p class="hint">Type your true details only. Choose a design, see live preview, then download PDF. Nothing is saved except the PDF you generate.</p>
+      <form id="resume-form" class="ppt-form">
+        <label>Full name <input id="resume-name" type="text" required maxlength="80"></label>
+        <label>Role <input id="resume-role" type="text" maxlength="80" placeholder="Example: Java Developer (Fresher)"></label>
+        <label>Email <input id="resume-email" type="email" maxlength="120"></label>
+        <label>Phone (optional) <input id="resume-phone" type="tel" maxlength="25"></label>
+        <label>City <input id="resume-city" type="text" maxlength="80"></label>
+        <label>Summary <textarea id="resume-summary" rows="3" maxlength="1200"></textarea></label>
+        <button id="resume-summary-help" type="button">Help me write summary</button>
+        <label>Skills (comma separated) <input id="resume-skills" type="text" maxlength="800" placeholder="Java, Python, HTML, CSS"></label>
+        <label>Projects (one per line) <textarea id="resume-projects" rows="4" maxlength="3000"></textarea></label>
+        <label>Education (one per line) <textarea id="resume-education" rows="3" maxlength="1200"></textarea></label>
+        <label>Internship / Experience (one per line) <textarea id="resume-experience" rows="3" maxlength="2000"></textarea></label>
+        <label>Links (GitHub, LinkedIn - one per line) <textarea id="resume-links" rows="2" maxlength="600"></textarea></label>
+        <label>Design
+          <select id="resume-theme">
+            <option value="blue-clean">Blue Clean</option>
+            <option value="green-fresh">Green Fresh</option>
+            <option value="dark-simple">Dark Simple</option>
+            <option value="purple-soft">Purple Soft</option>
+          </select></label>
+        <button id="generate-resume" type="submit">Generate Resume PDF</button>
+      </form>
+      <p id="resume-status" role="status"></p>
+      <p><a id="resume-download" href="#" download hidden>Download Resume PDF</a></p>
+      <h3>Live preview</h3>
+      <iframe id="resume-preview" title="Resume preview" sandbox="" style="width:100%;height:640px;border:1px solid #d1d5db;border-radius:8px;background:white"></iframe>
+      <h3>Generated resumes</h3>
+      <ul id="resume-list"></ul>
     </section>
 
     <section id="tab-tools" class="tab-panel" hidden>
@@ -1036,6 +1070,76 @@
           sendButton.disabled = false;
         }
       });
+
+      const resumeForm = document.getElementById("resume-form");
+      const resumeStatus = document.getElementById("resume-status");
+      const resumePreview = document.getElementById("resume-preview");
+      const resumeDownload = document.getElementById("resume-download");
+      function resumePayload() {
+        const value = (id) => document.getElementById(id).value.trim();
+        return { name: value("resume-name"), role: value("resume-role"),
+          email: value("resume-email"), phone: value("resume-phone"),
+          city: value("resume-city"), summary: value("resume-summary"),
+          skills: value("resume-skills"), projects: value("resume-projects"),
+          education: value("resume-education"), experience: value("resume-experience"),
+          links: value("resume-links"), theme: document.getElementById("resume-theme").value };
+      }
+      let resumePreviewTimer = null;
+      async function updateResumePreview() {
+        if (!resumePayload().name) { resumePreview.srcdoc = "<p style='font-family:Arial;padding:20px'>Type your name to see preview.</p>"; return; }
+        try {
+          const response = await fetch("/resume/preview", { method: "POST",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(resumePayload()) });
+          const data = await response.json();
+          if (response.ok) resumePreview.srcdoc = data.html;
+        } catch (error) { /* preview is optional while typing */ }
+      }
+      resumeForm.addEventListener("input", () => {
+        clearTimeout(resumePreviewTimer);
+        resumePreviewTimer = setTimeout(updateResumePreview, 400);
+      });
+      document.getElementById("resume-summary-help").addEventListener("click", async () => {
+        resumeStatus.textContent = "Writing summary...";
+        try {
+          const p = resumePayload();
+          const response = await fetch("/resume/summary", { method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: p.name, role: p.role, skills: p.skills,
+              projects: p.projects, education: p.education }) });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Summary help failed.");
+          document.getElementById("resume-summary").value = data.summary;
+          resumeStatus.textContent = "Summary ready. Check it and edit if you want.";
+          updateResumePreview();
+        } catch (error) { resumeStatus.textContent = error.message; }
+      });
+      async function loadGeneratedResumes() {
+        const list = document.getElementById("resume-list");
+        try {
+          const data = await (await fetch("/generated-resume")).json();
+          list.textContent = "";
+          for (const item of data.resumes) {
+            const li = document.createElement("li");
+            const a = document.createElement("a");
+            a.href = item.download_url; a.download = ""; a.textContent = item.slug + ".pdf";
+            li.appendChild(a); list.appendChild(li);
+          }
+        } catch (error) { /* list is optional */ }
+      }
+      resumeForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        resumeStatus.textContent = "Generating resume PDF...";
+        try {
+          const response = await fetch("/generate-resume", { method: "POST",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(resumePayload()) });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Resume generation failed.");
+          resumeStatus.textContent = `Resume ready: ${data.file} (${data.theme_label})`;
+          resumeDownload.href = data.download_url; resumeDownload.hidden = false;
+          loadGeneratedResumes();
+        } catch (error) { resumeStatus.textContent = error.message; }
+      });
+      loadGeneratedResumes();
     </script>
   </body>
 </html>

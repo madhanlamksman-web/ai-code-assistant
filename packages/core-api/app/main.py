@@ -136,7 +136,7 @@ def is_safe_project_file(relative_path: str) -> bool:
         return False
 
     parts = Path(relative_path).parts
-    if parts[:2] in {("workspace", "generated-websites"), ("workspace", "generated-ppt")}:
+    if parts[:2] in {("workspace", "generated-websites"), ("workspace", "generated-ppt"), ("workspace", "generated-resume")}:
         return False
     if parts[:2] == ("workspace", "generated-websites"):
         return False
@@ -1065,6 +1065,305 @@ def download_generated_ppt(filename: str) -> FileResponse:
     return FileResponse(target, filename=filename,
         media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
         headers={"X-Content-Type-Options": "nosniff"})
+
+
+# --- Resume Builder (v16) -------------------------------------------------
+RESUME_THEMES = {
+    "blue-clean": ("Blue Clean", "1D4ED8", "EFF6FF"),
+    "green-fresh": ("Green Fresh", "15803D", "F0FDF4"),
+    "dark-simple": ("Dark Simple", "111827", "F3F4F6"),
+    "purple-soft": ("Purple Soft", "7C3AED", "F5F3FF"),
+}
+
+
+class ResumeRequest(BaseModel):
+    name: str = Field(max_length=80)
+    role: str = Field(default="", max_length=80)
+    email: str = Field(default="", max_length=120)
+    phone: str = Field(default="", max_length=25)
+    city: str = Field(default="", max_length=80)
+    summary: str = Field(default="", max_length=1200)
+    skills: str = Field(default="", max_length=800)
+    projects: str = Field(default="", max_length=3000)
+    education: str = Field(default="", max_length=1200)
+    experience: str = Field(default="", max_length=2000)
+    links: str = Field(default="", max_length=600)
+    theme: str = Field(default="blue-clean", max_length=40)
+
+
+class ResumeSummaryRequest(BaseModel):
+    name: str = Field(default="", max_length=80)
+    role: str = Field(default="", max_length=80)
+    skills: str = Field(default="", max_length=800)
+    projects: str = Field(default="", max_length=2000)
+    education: str = Field(default="", max_length=800)
+    model: str | None = None
+
+
+def generated_resume_dir() -> Path:
+    return (PROJECT_ROOT / "workspace" / "generated-resume").resolve()
+
+
+def _resume_lines(raw: str) -> list[str]:
+    return [line.strip(" \t-•*") for line in raw.splitlines() if line.strip()]
+
+
+def validate_resume(request: ResumeRequest) -> dict:
+    name = request.name.strip()
+    if len(name) < 2 or not re.search(r"[A-Za-z]", name):
+        raise HTTPException(status_code=400, detail="Enter your full name.")
+    if request.theme not in RESUME_THEMES:
+        raise HTTPException(status_code=400, detail="Choose a correct resume design.")
+    email = request.email.strip()
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(status_code=400, detail="Enter a correct email, or leave it empty.")
+    phone = request.phone.strip()
+    if phone and not re.fullmatch(r"\+?[0-9][0-9 ()-]{6,20}", phone):
+        raise HTTPException(status_code=400, detail="Enter a correct phone number, or leave it empty.")
+    skills = [s.strip() for s in re.split(r"[,\n]", request.skills) if s.strip()]
+    if len(skills) > 30 or any(len(s) > 60 for s in skills):
+        raise HTTPException(status_code=400, detail="Keep skills short: maximum 30 skills.")
+    return {
+        "name": name, "role": request.role.strip(), "email": email,
+        "phone": phone, "city": request.city.strip(),
+        "summary": request.summary.strip(), "skills": skills,
+        "projects": _resume_lines(request.projects),
+        "education": _resume_lines(request.education),
+        "experience": _resume_lines(request.experience),
+        "links": _resume_lines(request.links), "theme": request.theme,
+    }
+
+
+def template_resume_summary(data: dict) -> str:
+    """Honest summary from only what the user typed. Never invents skills."""
+    role = data.get("role") or "student developer"
+    skills = [s.strip() for s in re.split(r"[,\n]", data.get("skills", "")) if s.strip()][:5]
+    parts = [f"I am a {role}."]
+    if skills:
+        parts.append("My skills include " + ", ".join(skills) + ".")
+    if (data.get("projects") or "").strip():
+        parts.append("I have built projects to practise and learn, and I explain my work honestly.")
+    if (data.get("education") or "").strip():
+        parts.append("I am learning step by step and looking for a chance to grow with real work.")
+    return " ".join(parts)
+
+
+@app.post("/resume/summary")
+def resume_summary(request: ResumeSummaryRequest, http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    data = {"role": request.role.strip(), "skills": request.skills,
+            "projects": request.projects, "education": request.education}
+    if not (data["role"] or data["skills"].strip()):
+        raise HTTPException(status_code=400, detail="Type your role or skills first.")
+    prompt = (
+        "RESUME_SUMMARY\n"
+        "Write a short honest resume summary (3 sentences, simple English) using ONLY "
+        "the details below. Do not invent skills, marks, companies or experience.\n"
+        f"Role: {data['role']}\nSkills: {request.skills[:400]}\n"
+        f"Projects: {request.projects[:600]}\nEducation: {request.education[:300]}\n"
+        "Reply with the summary only."
+    )
+    provider = get_provider(request.model)
+    source, summary = "template", ""
+    try:
+        text = provider.generate(prompt).strip()
+        # Mock/garbage replies fall back to the honest template.
+        if 40 <= len(text) <= 800 and "RESUME_SUMMARY" not in text:
+            summary, source = text, "ai"
+    except Exception:
+        summary = ""
+    if not summary:
+        summary = template_resume_summary(data)
+    return {"summary": summary, "source": source,
+            "provider": provider.__class__.__name__}
+
+
+def render_resume_html(data: dict) -> str:
+    label, accent, light = RESUME_THEMES[data["theme"]]
+    e = html.escape
+    contact = " • ".join(x for x in [data["email"], data["phone"], data["city"]] if x)
+
+    def section(title, body):
+        return f"<section><h2>{e(title)}</h2>{body}</section>" if body else ""
+
+    def bullets(items):
+        return "<ul>" + "".join(f"<li>{e(i)}</li>" for i in items) + "</ul>" if items else ""
+
+    skills = ", ".join(data["skills"])
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(data['name'])} - Resume</title><style>
+body{{font-family:Arial,sans-serif;margin:0;color:#1f2937;background:#fff}}
+header{{background:#{accent};color:#fff;padding:28px 36px}}
+header h1{{margin:0;font-size:30px}} header p{{margin:6px 0 0}}
+main{{padding:24px 36px;max-width:800px;margin:auto}}
+h2{{color:#{accent};border-bottom:2px solid #{light};padding-bottom:4px;font-size:18px}}
+li{{margin:4px 0}}</style></head><body>
+<header><h1>{e(data['name'])}</h1>
+{f"<p>{e(data['role'])}</p>" if data['role'] else ""}
+{f"<p>{e(contact)}</p>" if contact else ""}</header><main>
+{section("Summary", f"<p>{e(data['summary'])}</p>" if data['summary'] else "")}
+{section("Skills", f"<p>{e(skills)}</p>" if skills else "")}
+{section("Projects", bullets(data['projects']))}
+{section("Education", bullets(data['education']))}
+{section("Internship / Experience", bullets(data['experience']))}
+{section("Links", bullets(data['links']))}
+</main></body></html>"""
+
+
+def _pdf_escape(text: str) -> str:
+    safe = text.encode("latin-1", "replace").decode("latin-1")
+    return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def _wrap_pdf(text: str, size: float, width: float = 495) -> list[str]:
+    max_chars = max(20, int(width / (size * 0.5)))
+    lines: list[str] = []
+    for raw in text.splitlines() or [""]:
+        words, current = raw.split(), ""
+        for word in words:
+            while len(word) > max_chars:
+                if current:
+                    lines.append(current); current = ""
+                lines.append(word[:max_chars]); word = word[max_chars:]
+            if len(current) + len(word) + 1 > max_chars:
+                lines.append(current); current = word
+            else:
+                current = f"{current} {word}".strip()
+        lines.append(current)
+    return lines
+
+
+def build_resume_pdf(data: dict) -> bytes:
+    """Small built-in PDF writer. No extra library to install."""
+    _label, accent, _light = RESUME_THEMES[data["theme"]]
+    ar, ag, ab = (int(accent[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    # (text, size, bold, color, space_before)
+    items: list[tuple[str, float, bool, tuple, float]] = []
+    contact = "  |  ".join(x for x in [data["email"], data["phone"], data["city"]] if x)
+    header = [(data["name"], 24, True), (data["role"], 13, False), (contact, 11, False)]
+    header = [(t, s, b) for t, s, b in header if t]
+
+    def add_section(title, lines, bullet=False):
+        if not lines:
+            return
+        items.append((title.upper(), 13, True, (ar, ag, ab), 16))
+        for line in lines:
+            for i, wrapped in enumerate(_wrap_pdf(line, 11)):
+                prefix = "- " if bullet and i == 0 else ("  " if bullet else "")
+                items.append((prefix + wrapped, 11, False, (0.12, 0.16, 0.22), 3 if i == 0 else 1))
+
+    if data["summary"]:
+        add_section("Summary", [data["summary"]])
+    if data["skills"]:
+        add_section("Skills", [", ".join(data["skills"])])
+    add_section("Projects", data["projects"], bullet=True)
+    add_section("Education", data["education"], bullet=True)
+    add_section("Internship / Experience", data["experience"], bullet=True)
+    add_section("Links", data["links"], bullet=True)
+
+    pages: list[list[str]] = [[]]
+    y = 742.0
+    band_h = 34 + sum(s + 8 for _t, s, _b in header)
+    pages[0].append(f"{ar:.3f} {ag:.3f} {ab:.3f} rg 0 {842 - band_h:.1f} 595 {band_h:.1f} re f")
+    hy = 842 - 42
+    for text, size, bold in header:
+        font = "F2" if bold else "F1"
+        pages[0].append(f"BT /{font} {size} Tf 1 1 1 rg 50 {hy:.1f} Td ({_pdf_escape(text)}) Tj ET")
+        hy -= size + 8
+    y = 842 - band_h - 28
+    for text, size, bold, (r, g, b), space in items:
+        y -= space + size
+        if y < 50:
+            pages.append([]); y = 792 - size
+        font = "F2" if bold else "F1"
+        pages[-1].append(
+            f"BT /{font} {size} Tf {r:.3f} {g:.3f} {b:.3f} rg 50 {y:.1f} Td ({_pdf_escape(text)}) Tj ET")
+
+    objects: list[bytes] = []
+    def add_obj(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    font1 = add_obj(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    font2 = add_obj(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    page_ids = []
+    for lines in pages:
+        stream = "\n".join(lines).encode("latin-1", "replace")
+        content = add_obj(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+        page_ids.append((content, None))
+    kids = []
+    for content, _ in page_ids:
+        kids.append(add_obj(
+            f"<< /Type /Page /Parent PAGES /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 {font1} 0 R /F2 {font2} 0 R >> >> "
+            f"/Contents {content} 0 R >>".encode()))
+    pages_id = add_obj(("<< /Type /Pages /Kids [" + " ".join(f"{k} 0 R" for k in kids) +
+                        f"] /Count {len(kids)} >>").encode())
+    for kid in kids:
+        objects[kid - 1] = objects[kid - 1].replace(b"PAGES", f"{pages_id} 0 R".encode())
+    catalog = add_obj(f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode())
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (f"trailer\n<< /Size {len(objects) + 1} /Root {catalog} 0 R >>\n"
+            f"startxref\n{xref}\n%%EOF").encode()
+    return bytes(out)
+
+
+@app.post("/resume/preview")
+def resume_preview(request: ResumeRequest, http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    data = validate_resume(request)
+    return {"html": render_resume_html(data), "theme_label": RESUME_THEMES[data["theme"]][0]}
+
+
+@app.post("/generate-resume")
+def generate_resume(request: ResumeRequest, http_request: Request) -> dict:
+    reject_cross_site_write(http_request)
+    data = validate_resume(request)
+    folder = generated_resume_dir(); folder.mkdir(parents=True, exist_ok=True)
+    base_slug = website_slug(data["name"]) + "-resume"
+    slug, number = base_slug, 2
+    while (folder / f"{slug}.pdf").exists():
+        slug = f"{base_slug}-{number}"; number += 1
+    target = (folder / f"{slug}.pdf").resolve()
+    if not target.is_relative_to(folder):
+        raise HTTPException(status_code=400, detail="Invalid resume name.")
+    target.write_bytes(build_resume_pdf(data))
+    return {"name": data["name"], "theme": data["theme"],
+            "theme_label": RESUME_THEMES[data["theme"]][0], "slug": slug,
+            "file": f"workspace/generated-resume/{slug}.pdf",
+            "download_url": f"/generated-resume/{slug}.pdf"}
+
+
+@app.get("/generated-resume")
+def list_generated_resumes() -> dict:
+    folder = generated_resume_dir()
+    if not folder.is_dir():
+        return {"resumes": []}
+    return {"resumes": [
+        {"slug": path.stem, "download_url": f"/generated-resume/{path.name}"}
+        for path in sorted(folder.glob("*.pdf"), key=lambda item: item.stem)
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]*\.pdf", path.name)]}
+
+
+@app.get("/generated-resume/{filename}")
+def download_generated_resume(filename: str) -> FileResponse:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.pdf", filename):
+        raise HTTPException(status_code=404, detail="Resume not found.")
+    folder = generated_resume_dir(); target = (folder / filename).resolve()
+    if not target.is_relative_to(folder) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Resume not found.")
+    return FileResponse(target, filename=filename, media_type="application/pdf",
+                        headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/project-files")
