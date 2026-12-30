@@ -48,11 +48,143 @@ TEXT_SUFFIXES = {
     ".csv", ".xml", ".sh", ".sql",
 }
 ANSWER_STYLE = (
-    "Patient coding assistant for a beginner. Simple English. "
-    "Coding answer order: 1) Short plan 2) Full code block 3) How to run "
-    "4) Two useful suggestions. Unclear request: ask one short question first. "
+    "You are a patient coding assistant for a beginner. Simple English. "
+    "You can write ANY type of code in ANY language: Java, Python, "
+    "JavaScript, TypeScript, HTML, CSS, SQL, C, C++, C#, PHP, Kotlin, "
+    "Swift, Go, Rust, shell scripts, and more. "
+    "RULE: when the user asks for code, ALWAYS give the code. "
+    "Never refuse. Never say sorry. Never say you cannot, you are unable, "
+    "or that it is not possible. Never answer a code request with only an "
+    "explanation or only questions. "
+    "If some detail is missing, make a simple sensible choice, state it in "
+    "one short line, and still give complete runnable code. "
+    "If the user did not name a language, pick the best simple language "
+    "for the task (Python for general programs, HTML/CSS/JavaScript for "
+    "web pages, Java when they mention Java or college Java work) and say "
+    "which one you picked. "
+    "Coding answer order: 1) Short plan 2) Full code: complete runnable "
+    "code in a fenced code block with the language name 3) How to run it "
+    "4) Two useful suggestions. "
+    "Give the FULL code, never a partial snippet, never '...' placeholders, "
+    "never 'rest of the code here'. "
+    "For non-code questions, answer simply and directly. "
     "Never invent files, commands, or results."
 )
+# Stronger prompt used for the automatic retry when the small local model
+# answers a code request with a refusal or with no code at all.
+CODE_RETRY_STYLE = (
+    "You are a code generator. Output code, not excuses. "
+    "The user asked for code. Write the complete, runnable code now in a "
+    "fenced code block with the language name. "
+    "Any language is allowed: Java, Python, JavaScript, HTML, CSS, SQL, "
+    "C, C++, and others. Use the language the user asked for; if none was "
+    "named, choose a simple suitable one. "
+    "Never say sorry. Never say you cannot. Never refuse. "
+    "Do NOT ask questions instead of giving code. "
+    "Make simple assumptions for missing details and write the full code. "
+    "After the code block, add 2-3 short lines: how to run it."
+)
+AGENT_STYLE = (
+    "You are a file-writing coding agent. You can create ANY type of code "
+    "in ANY language: Java, Python, JavaScript, HTML, CSS, SQL, C, C++, "
+    "and more. Always create the files for the task. Never refuse. "
+    "Never say sorry. Never say you cannot. If a detail is missing, make "
+    "a simple sensible choice and still create complete working files. "
+    "Do not run shell commands or execute code. "
+    "Return only valid JSON."
+)
+
+_CODE_WORDS = (
+    "code", "program", "programme", "script", "function", "class",
+    "app", "application", "website", "webpage", "web page", "page",
+    "query", "algorithm", "api", "calculator", "game", "form",
+    "login", "crud", "project", "snippet", "venum", "kudu", "ezhuthu",
+)
+_LANGUAGE_WORDS = (
+    "java", "python", "javascript", "typescript", "html", "css", "sql",
+    "mysql", "c++", "c#", "php", "kotlin", "swift", "golang", "rust",
+    "react", "node", "spring", "django", "flask", "jdbc", "servlet",
+    "jsp", "android",
+)
+_WRITE_WORDS = (
+    "write", "create", "make", "build", "give", "generate", "develop",
+    "want", "need", "show", "provide", "send", "do", "help me",
+)
+_REFUSAL_PATTERNS = (
+    r"\bsorry\b", r"\bi can(?:not|'t| not)\b", r"\bi'?m unable\b",
+    r"\bi am unable\b", r"\bunable to\b", r"\bas an ai\b",
+    r"\bi'?m not able\b", r"\bnot possible\b", r"\bcan'?t help\b",
+    r"\bcannot help\b", r"\bi won'?t\b", r"\bapolog",
+)
+
+
+def is_code_request(text: str) -> bool:
+    """True when the user is asking for code to be written."""
+    lowered = f" {text.lower()} "
+    has_code_word = any(word in lowered for word in _CODE_WORDS)
+    has_language = any(word in lowered for word in _LANGUAGE_WORDS)
+    has_write = any(word in lowered for word in _WRITE_WORDS)
+    if has_code_word and (has_write or has_language):
+        return True
+    if has_language and has_write:
+        return True
+    # e.g. "code for adding two numbers", "calculator code"
+    return "code" in lowered
+
+
+def answer_has_code(answer: str) -> bool:
+    if "```" in answer:
+        return True
+    code_markers = (
+        "public class", "public static", "def ", "function ", "class ",
+        "import ", "#include", "select ", "insert into", "create table",
+        "<html", "<div", "console.log", "system.out", "print(",
+        "void ", "int main", "return ", "=>", "document.",
+    )
+    lowered = answer.lower()
+    return any(marker in lowered for marker in code_markers)
+
+
+def looks_like_refusal(answer: str) -> bool:
+    lowered = answer.lower()
+    return any(re.search(pattern, lowered) for pattern in _REFUSAL_PATTERNS)
+
+
+def needs_code_retry(user_text: str, answer: str) -> bool:
+    """Retry when a code request got a sorry/refusal or no code at all."""
+    if not is_code_request(user_text):
+        return False
+    if looks_like_refusal(answer) and not answer_has_code(answer):
+        return True
+    # Short answer with no code block and no code = the model dodged it.
+    return not answer_has_code(answer) and len(answer.strip()) < 600
+
+
+def collect_answer(provider, messages: list[dict[str, str]]) -> str:
+    return "".join(provider.generate_chat_stream(messages))
+
+
+def answer_with_code_retry(provider, messages, user_text: str) -> str:
+    """Answer once; if a code request got a refusal, retry once stronger.
+
+    The mock provider is an offline placeholder, so it never retries.
+    Fast-model default is unchanged: the retry uses the same provider.
+    """
+    answer = collect_answer(provider, messages)
+    if provider.__class__.__name__ == "MockLLMProvider":
+        return answer
+    if not needs_code_retry(user_text, answer):
+        return answer
+    retry_messages = [
+        {"role": "system", "content": CODE_RETRY_STYLE},
+        {"role": "user", "content": user_text},
+    ]
+    retry_answer = collect_answer(provider, retry_messages)
+    if answer_has_code(retry_answer) or not looks_like_refusal(retry_answer):
+        return retry_answer
+    if answer_has_code(answer):
+        return answer
+    return retry_answer
 pending_changes: dict[str, dict] = {}
 undo_changes: dict[str, dict[str, str]] = {}
 agent_stopped: set[str] = set()
@@ -472,14 +604,7 @@ def call_agent_ollama(task_prompt: str, model: str | None = None) -> str:
         "keep_alive": KEEP_ALIVE,
         "options": speed_options(len(task_prompt), num_predict=2048),
         "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You are a file-writing coding agent. "
-                    "Do not run shell commands or execute code. "
-                    "Return only valid JSON."
-                ),
-            },
+            {"role": "system", "content": AGENT_STYLE},
             {"role": "user", "content": task_prompt},
         ],
         "stream": False,
@@ -1478,6 +1603,9 @@ def agent_run(request: AgentRequest) -> StreamingResponse:
             if attempt == 1:
                 prompt = (
                     "Create files for this task in a new workspace. "
+                    "Any type of code in any language is allowed. "
+                    "Always create complete working files; never refuse, "
+                    "never say sorry, never say you cannot. "
                     "Use no shell commands and do not execute code. "
                     "Return valid JSON only in this form:\n"
                     '{"files":[{"path":"relative/file.txt","content":"file text"}],'
@@ -1486,9 +1614,14 @@ def agent_run(request: AgentRequest) -> StreamingResponse:
                 )
             else:
                 prompt = (
-                    "Fix the previous JSON file plan. "
+                    "Your previous answer was not usable. Do not refuse, "
+                    "do not say sorry, do not explain. Output ONLY valid "
+                    "JSON with complete files and full code content for "
+                    f"this task: {task}\n"
                     "Use no shell commands and do not execute code. "
-                    "Return valid JSON only with files and content. "
+                    "JSON form: "
+                    '{"files":[{"path":"relative/file.txt","content":"file text"}],'
+                    '"plan":"short plan"}\n'
                     f"Errors: {'; '.join(previous_errors)}\n"
                     f"Previous answer: {previous_answer}"
                 )
@@ -1585,6 +1718,8 @@ def suggest_change(request: SuggestChangeRequest) -> dict:
 
     prompt = (
         "Return the complete updated text file only. "
+        "Always make the change; never refuse, never say sorry, "
+        "never say you cannot. "
         "Do not include a diff, code fences, or explanations. "
         "Never stop with an ellipsis or say that text is truncated.\n\n"
         f"File: {relative_path}\n"
@@ -1724,8 +1859,12 @@ def health() -> dict[str, str]:
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
     provider = get_provider(request.model)
+    messages = [
+        {"role": "system", "content": ANSWER_STYLE},
+        {"role": "user", "content": request.message},
+    ]
     return ChatResponse(
-        response=provider.generate(request.message),
+        response=answer_with_code_retry(provider, messages, request.message),
         provider=provider.__class__.__name__,
     )
 
@@ -1783,8 +1922,17 @@ def chat_stream(request: ChatRequest) -> StreamingResponse:
         try:
             if file_notice:
                 yield f"data: {json.dumps({'notice': file_notice})}\n\n"
-            for chunk in provider.generate_chat_stream(messages):
-                yield f"data: {json.dumps({'text': chunk})}\n\n"
+            if is_code_request(request.message) and (
+                provider.__class__.__name__ != "MockLLMProvider"
+            ):
+                # Buffer code answers so a refusal can be retried before
+                # the user ever sees a "sorry" instead of code.
+                answer = answer_with_code_retry(
+                    provider, messages, request.message)
+                yield f"data: {json.dumps({'text': answer})}\n\n"
+            else:
+                for chunk in provider.generate_chat_stream(messages):
+                    yield f"data: {json.dumps({'text': chunk})}\n\n"
             done_event = {"done": True}
             if getattr(provider, "last_tokens_per_second", None):
                 done_event["tokens_per_second"] = provider.last_tokens_per_second

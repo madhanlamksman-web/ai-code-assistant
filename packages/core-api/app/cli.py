@@ -6,7 +6,7 @@ Run from the project root:
 
 from collections.abc import Callable
 
-from app.main import ANSWER_STYLE, read_project_file
+from app.main import ANSWER_STYLE, answer_with_code_retry, read_project_file
 from app.providers import get_provider
 
 
@@ -60,14 +60,11 @@ def run_cli(
             + history[-5:]
             + [{"role": "user", "content": user_content}]
         )
-        answer_parts: list[str] = []
         try:
-            for chunk in provider.generate_chat_stream(messages):
-                answer_parts.append(chunk)
+            answer = answer_with_code_retry(provider, messages, message)
         except RuntimeError as exc:
             print_fn(str(exc))
             continue
-        answer = "".join(answer_parts)
         print_fn(f"Assistant: {answer}")
         history.append({"role": "user", "content": user_content})
         history.append({"role": "assistant", "content": answer})

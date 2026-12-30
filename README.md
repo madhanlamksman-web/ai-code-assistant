@@ -1,4 +1,4 @@
-# AI Code Assistant — v17 Fast Generator
+# AI Code Assistant — v18 Any Code
 
 This project is a small FastAPI backend with a chat web page. It has a health check, a chat endpoint, a provider that works without an API key, an Ollama provider, and a simple browser interface.
 
@@ -171,3 +171,23 @@ Code generation is faster, with no feature removed:
 
 Optional settings: `OLLAMA_KEEP_ALIVE` (e.g. `5m`), `OLLAMA_NUM_CTX`
 (force a context size). Real speed still depends on your laptop hardware.
+
+## Any Code (v18)
+
+Ask for any type of code — Java, Python, JavaScript, HTML/CSS, SQL, C,
+C++, and more — in Chat or Agent, for example "I want code for adding two
+numbers" or "calculator code venum".
+
+- Chat and Agent system prompts now say: always give complete runnable
+  code, never refuse, never say sorry, never say "I cannot". If a detail
+  is missing, the assistant makes a simple choice and still gives code.
+- If the small local model still answers a code request with a refusal or
+  with no code, the app automatically retries once with a stronger
+  code-only prompt before showing you anything, so you see code instead
+  of "sorry". The retry uses the same model, so the Fast default and all
+  v17 speed features (adaptive context, keep-alive, cache, tokens/sec)
+  stay as they were.
+- Code answers are checked before display, so they arrive in one piece
+  instead of streaming word by word. Normal questions still stream.
+- All tabs are unchanged: Chat | Agent | Edit File | Website | PPT |
+  Resume | Tools.
