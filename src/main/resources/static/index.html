@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Code Assistant (Java)</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:Arial,sans-serif;margin:0;background:#f2f4fa;color:#1c2430}
+  header{background:#173a7a;color:#fff;padding:16px 20px}
+  header h1{margin:0;font-size:22px}
+  header p{margin:4px 0 0;opacity:.9;font-size:14px}
+  nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;background:#fff;border-bottom:1px solid #dde3f0}
+  nav button{border:1px solid #c9d4ee;background:#eef2fd;border-radius:20px;padding:8px 16px;cursor:pointer;font-weight:bold}
+  nav button.active{background:#173a7a;color:#fff}
+  main{max-width:900px;margin:0 auto;padding:16px}
+  section{display:none;background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(0,0,0,.07)}
+  section.active{display:block}
+  label{display:block;font-weight:bold;margin:12px 0 4px}
+  input,textarea,select{width:100%;padding:10px;border:1px solid #c9d4ee;border-radius:10px;font-size:15px}
+  textarea{min-height:90px}
+  .btn{background:#173a7a;color:#fff;border:none;border-radius:10px;padding:12px 20px;
+       font-weight:bold;cursor:pointer;margin:12px 8px 0 0}
+  .btn.green{background:#1faa55}.btn.red{background:#c0392b}.btn.grey{background:#5a6a85}
+  pre{background:#101828;color:#e6edf7;padding:14px;border-radius:10px;overflow:auto;
+      white-space:pre-wrap;word-break:break-word;max-height:480px}
+  .out{margin-top:14px}
+  iframe{width:100%;height:520px;border:1px solid #c9d4ee;border-radius:10px;margin-top:12px;background:#fff}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:640px){.row{grid-template-columns:1fr}}
+  .hint{color:#5a6a85;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Code Assistant</h1>
+  <p>Java + Spring Boot + Ollama (local, free) · <span id="health">checking Ollama...</span></p>
+</header>
+<nav id="tabs">
+  <button data-tab="chat" class="active">Chat</button>
+  <button data-tab="agent">Agent</button>
+  <button data-tab="edit">Edit File</button>
+  <button data-tab="website">Website</button>
+  <button data-tab="ppt">PPT</button>
+  <button data-tab="resume">Resume</button>
+  <button data-tab="tools">Tools</button>
+</nav>
+<main>
+
+<section id="chat" class="active">
+  <label>Model</label>
+  <select id="chatModel"><option value="fast">Fast (qwen2.5-coder:1.5b)</option>
+  <option value="smart">Smart (qwen2.5-coder:7b)</option></select>
+  <label>Ask anything. Example: I want code for adding two numbers in Java</label>
+  <textarea id="chatInput" placeholder="Type your question..."></textarea>
+  <button class="btn" onclick="sendChat()">Ask</button>
+  <div class="out"><pre id="chatOut">Answer will come here.</pre></div>
+</section>
+
+<section id="agent">
+  <p class="hint">Agent creates files only inside the safe workspace folder.</p>
+  <label>Model</label>
+  <select id="agentModel"><option value="fast">Fast</option><option value="smart">Smart</option></select>
+  <label>Task. Example: Create a simple calculator web page</label>
+  <textarea id="agentInput" placeholder="Describe what to create..."></textarea>
+  <button class="btn" onclick="runAgent()">Create Files</button>
+  <button class="btn grey" onclick="listFiles()">List Workspace Files</button>
+  <div class="out"><pre id="agentOut"></pre></div>
+  <div id="agentPreview"></div>
+</section>
+
+<section id="edit">
+  <label>File path inside workspace (example: agent-.../index.html)</label>
+  <input id="editPath" placeholder="folder/file.html">
+  <label>Instruction. Example: Change the heading colour to green</label>
+  <textarea id="editInstruction"></textarea>
+  <label>Model</label>
+  <select id="editModel"><option value="fast">Fast</option><option value="smart">Smart</option></select>
+  <button class="btn" onclick="proposeEdit()">Propose Edit</button>
+  <button class="btn green" id="approveBtn" onclick="approveEdit()" disabled>Approve</button>
+  <button class="btn red" id="rejectBtn" onclick="rejectEdit()" disabled>Reject</button>
+  <button class="btn grey" onclick="undoEdit()">Undo Last Save</button>
+  <div class="out"><pre id="editOut">Diff will come here. Lines with + are new, lines with - are removed.</pre></div>
+</section>
+
+<section id="website">
+  <div class="row">
+    <div><label>Business name</label><input id="wsName"></div>
+    <div><label>Business type</label><input id="wsType" placeholder="clinic / shop / salon"></div>
+    <div><label>Phone / WhatsApp (10 digits)</label><input id="wsPhone"></div>
+    <div><label>Timings</label><input id="wsTimings" placeholder="9 AM - 9 PM"></div>
+  </div>
+  <label>Address</label><input id="wsAddress">
+  <label>Services (comma separated)</label><input id="wsServices" placeholder="Cleaning, Filling, Braces">
+  <button class="btn" onclick="makeWebsite()">Generate Demo</button>
+  <div class="out"><pre id="wsOut"></pre></div>
+  <div id="wsPreview"></div>
+</section>
+
+<section id="ppt">
+  <div class="row">
+    <div><label>Topic</label><input id="pptTopic" placeholder="Java Programming"></div>
+    <div><label>Slides</label><select id="pptCount"><option>5</option><option>8</option><option>10</option></select></div>
+    <div><label>Title</label><input id="pptTitle"></div>
+    <div><label>Subtitle</label><input id="pptSubtitle"></div>
+    <div><label>Author</label><input id="pptAuthor"></div>
+    <div><label>Theme</label><select id="pptTheme"><option>blue</option><option>green</option>
+      <option>dark</option><option>purple</option></select></div>
+  </div>
+  <button class="btn" onclick="pptOutline()">Generate Outline with AI</button>
+  <button class="btn green" onclick="makePpt()">Download PPT</button>
+  <div class="out"><pre id="pptOut">Outline will come here.</pre></div>
+</section>
+
+<section id="resume">
+  <div class="row">
+    <div><label>Name</label><input id="rName"></div>
+    <div><label>Role</label><input id="rRole" placeholder="Aspiring Java Developer"></div>
+    <div><label>Email</label><input id="rEmail"></div>
+    <div><label>Phone</label><input id="rPhone"></div>
+    <div><label>City</label><input id="rCity"></div>
+    <div><label>Design</label><select id="rDesign"><option>blue</option><option>green</option>
+      <option>dark</option><option>purple</option></select></div>
+  </div>
+  <label>Summary</label><textarea id="rSummary"></textarea>
+  <label>Skills</label><input id="rSkills" placeholder="Java, HTML, CSS">
+  <label>Projects (one per line)</label><textarea id="rProjects"></textarea>
+  <label>Education</label><textarea id="rEducation"></textarea>
+  <label>Experience / Internship</label><textarea id="rExperience"></textarea>
+  <label>Links</label><input id="rLinks" placeholder="GitHub / LinkedIn">
+  <button class="btn" onclick="resumeSummary()">Help Me Write Summary</button>
+  <button class="btn green" onclick="makeResume()">Download Resume PDF</button>
+  <div class="out"><pre id="rOut"></pre></div>
+</section>
+
+<section id="tools">
+  <button class="btn" onclick="tool('/api/tools/run-tests')">Run Tests</button>
+  <button class="btn grey" onclick="tool('/api/tools/git-status')">Git Status</button>
+  <button class="btn grey" onclick="tool('/api/tools/secret-check')">Secret Safety Check</button>
+  <label>Git save message</label><input id="gitMessage" placeholder="Save my work">
+  <button class="btn green" onclick="gitSave()">Git Save (commit)</button>
+  <label>Paste an error to explain</label><textarea id="errorInput"></textarea>
+  <button class="btn" onclick="explainError()">Explain Error</button>
+  <div class="out"><pre id="toolsOut"></pre></div>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+document.querySelectorAll('#tabs button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
+    btn.classList.add('active');
+    $(btn.dataset.tab).classList.add('active');
+  };
+});
+async function postJson(url, body) {
+  const res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body || {})});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('Error ' + res.status));
+  return data;
+}
+async function download(url, body, filename) {
+  const res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body)});
+  if (!res.ok) { const d = await res.json().catch(()=>({})); throw new Error(d.error || 'Download failed'); }
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+  URL.revokeObjectURL(a.href);
+}
+function show(id, text) { $(id).textContent = text; }
+async function sendChat() {
+  show('chatOut', 'Thinking...');
+  try {
+    const d = await postJson('/api/chat', {message: $('chatInput').value, model: $('chatModel').value});
+    show('chatOut', d.answer + '\n\n[model: ' + d.model + (d.retried ? ', retried once' : '') + ']');
+  } catch (e) { show('chatOut', e.message); }
+}
+async function runAgent() {
+  show('agentOut', 'Creating files...');
+  try {
+    const d = await postJson('/api/agent', {task: $('agentInput').value, model: $('agentModel').value});
+    show('agentOut', 'Folder: workspace/' + d.folder + '\nCreated:\n' + d.createdFiles.join('\n')
+      + (d.skipped.length ? '\nSkipped:\n' + d.skipped.join('\n') : ''));
+    const html = d.createdFiles.find(f => f.endsWith('.html'));
+    $('agentPreview').innerHTML = html
+      ? '<iframe sandbox="allow-scripts" src="/api/preview?path=' + encodeURIComponent(html) + '"></iframe>' : '';
+  } catch (e) { show('agentOut', e.message); }
+}
+async function listFiles() {
+  try {
+    const res = await fetch('/api/files'); const d = await res.json();
+    show('agentOut', d.files.length ? d.files.join('\n') : 'Workspace is empty.');
+  } catch (e) { show('agentOut', e.message); }
+}
+let proposalId = null;
+async function proposeEdit() {
+  show('editOut', 'AI is preparing the edit...');
+  try {
+    const d = await postJson('/api/edit/propose', {path: $('editPath').value,
+      instruction: $('editInstruction').value, model: $('editModel').value});
+    proposalId = d.id;
+    $('approveBtn').disabled = false; $('rejectBtn').disabled = false;
+    show('editOut', d.diff);
+  } catch (e) { show('editOut', e.message); }
+}
+async function approveEdit() {
+  try {
+    const d = await postJson('/api/edit/approve', {id: proposalId});
+    show('editOut', 'Saved: ' + d.saved + '\nUndo button can restore the old file.');
+    $('approveBtn').disabled = true; $('rejectBtn').disabled = true;
+  } catch (e) { show('editOut', e.message); }
+}
+async function rejectEdit() {
+  await postJson('/api/edit/reject', {id: proposalId}).catch(()=>{});
+  show('editOut', 'Rejected. File not changed.');
+  $('approveBtn').disabled = true; $('rejectBtn').disabled = true;
+}
+async function undoEdit() {
+  try {
+    const d = await postJson('/api/edit/undo', {path: $('editPath').value});
+    show('editOut', 'Restored old content: ' + d.restored);
+  } catch (e) { show('editOut', e.message); }
+}
+async function makeWebsite() {
+  try {
+    const d = await postJson('/api/website', {businessName: $('wsName').value,
+      businessType: $('wsType').value, phone: $('wsPhone').value, address: $('wsAddress').value,
+      services: $('wsServices').value, timings: $('wsTimings').value});
+    show('wsOut', 'Demo created: workspace/' + d.file);
+    $('wsPreview').innerHTML = '<iframe sandbox="allow-scripts" src="' + d.previewUrl + '"></iframe>';
+  } catch (e) { show('wsOut', e.message); }
+}
+let pptSlides = [];
+async function pptOutline() {
+  show('pptOut', 'Making outline...');
+  try {
+    const d = await postJson('/api/ppt/outline', {topic: $('pptTopic').value,
+      slideCount: parseInt($('pptCount').value), model: 'fast'});
+    pptSlides = d.slides;
+    if (!$('pptTitle').value) $('pptTitle').value = $('pptTopic').value;
+    show('pptOut', 'Source: ' + d.source + '\n\n' + d.slides.map((s,i) =>
+      (i+1) + '. ' + s.title + '\n' + s.points.map(p => '   - ' + p).join('\n')).join('\n\n'));
+  } catch (e) { show('pptOut', e.message); }
+}
+async function makePpt() {
+  try {
+    await download('/api/ppt', {title: $('pptTitle').value || $('pptTopic').value,
+      subtitle: $('pptSubtitle').value, author: $('pptAuthor').value,
+      theme: $('pptTheme').value, slides: pptSlides}, 'presentation.pptx');
+    show('pptOut', 'PPT downloaded.');
+  } catch (e) { show('pptOut', e.message); }
+}
+function resumeBody() {
+  return {name: $('rName').value, role: $('rRole').value, email: $('rEmail').value,
+    phone: $('rPhone').value, city: $('rCity').value, summary: $('rSummary').value,
+    skills: $('rSkills').value, projects: $('rProjects').value, education: $('rEducation').value,
+    experience: $('rExperience').value, links: $('rLinks').value,
+    design: $('rDesign').value, model: 'fast'};
+}
+async function resumeSummary() {
+  show('rOut', 'Writing summary from your details only...');
+  try {
+    const d = await postJson('/api/resume/summary', resumeBody());
+    $('rSummary').value = d.summary;
+    show('rOut', 'Summary added (source: ' + d.source + '). Check it before download.');
+  } catch (e) { show('rOut', e.message); }
+}
+async function makeResume() {
+  try {
+    await download('/api/resume', resumeBody(), 'resume.pdf');
+    show('rOut', 'Resume PDF downloaded.');
+  } catch (e) { show('rOut', e.message); }
+}
+async function tool(url) {
+  show('toolsOut', 'Running...');
+  try {
+    const d = await postJson(url, {});
+    show('toolsOut', JSON.stringify(d, null, 2));
+  } catch (e) { show('toolsOut', e.message); }
+}
+async function gitSave() {
+  show('toolsOut', 'Saving...');
+  try {
+    const d = await postJson('/api/tools/git-save', {message: $('gitMessage').value});
+    show('toolsOut', d.output);
+  } catch (e) { show('toolsOut', e.message); }
+}
+async function explainError() {
+  show('toolsOut', 'Thinking...');
+  try {
+    const d = await postJson('/api/tools/explain-error', {error: $('errorInput').value, model: 'fast'});
+    show('toolsOut', d.answer);
+  } catch (e) { show('toolsOut', e.message); }
+}
+fetch('/api/health').then(r => r.json()).then(d => {
+  $('health').textContent = d.ollamaUp ? 'Ollama is running' : 'Ollama is NOT running (start Ollama for Chat/Agent)';
+}).catch(() => { $('health').textContent = 'server check failed'; });
+</script>
+</body>
+</html>
